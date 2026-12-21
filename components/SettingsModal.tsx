@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Save, Settings, Clock, LayoutGrid, MessageCircle, Cloud, BookOpen, Upload, CloudCog, LogOut, Loader2, Plus, Trash2, Search, ShieldCheck } from 'lucide-react';
-import { AIConfig, PasswordExpiryConfig, TickerConfig, WeatherConfig, WeatherProvider, TickerSource, SearchConfig, IconConfig } from '../types';
+import { AIConfig, AIProvider, PasswordExpiryConfig, TickerConfig, WeatherConfig, WeatherProvider, TickerSource, SearchConfig, IconConfig } from '../types';
 import { toast } from './Toast';
 import { SEARCH_ENGINES, DEFAULT_ICON_CONFIG } from '../src/constants';
 import { useDialogClose } from '../src/hooks/useDialogClose';
@@ -62,7 +62,7 @@ interface SettingsModalProps {
 }
 
 const SettingsModal: React.FC<SettingsModalProps> = ({
-  isOpen, onClose, authToken, onSettingsLoaded, onImportClick, onBackupClick, supportsUpload = true
+  isOpen, onClose, authToken, onSettingsLoaded, onBackupClick, supportsUpload = true
 }) => {
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(false);
@@ -181,7 +181,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       // [安全] key=config 读取需认证：携带管理员 Token（VULN-01 后该接口已强制鉴权）
       const token = localStorage.getItem('cloudnav_auth_token') || authToken || '';
       let res = await fetch('/api/storage?key=config', {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
       });
         let data = res.ok ? await res.json() : null;
 
@@ -235,7 +235,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       const tickerConfig = { ...settings.ticker };
       if (tickerConfig.source === 'mastodon' && mastodonInput) {
         const match = mastodonInput.match(/^@?([^@]+)@(.+)$/);
-        if (match) { tickerConfig.mastodonUsername = match[1]; tickerConfig.mastodonInstance = match[2]; }
+        const username = match?.[1];
+        const instance = match?.[2];
+        if (username && instance) {
+          tickerConfig.mastodonUsername = username;
+          tickerConfig.mastodonInstance = instance;
+        }
       }
 
       const finalSettings = { ...settings, ticker: tickerConfig };
@@ -284,14 +289,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
       const newAi = { ...prev.ai, [key]: value };
       
       if (key === 'provider') {
-        const provider = value as keyof typeof AI_MODELS;
+        const provider = value as AIProvider;
+        const modelProvider = provider as keyof typeof AI_MODELS;
         const stored = newAi.providers?.[provider];
         if (stored) {
           newAi.apiKey = stored.apiKey;
           newAi.baseUrl = stored.baseUrl;
           newAi.model = stored.model;
         } else {
-          const defaults = AI_MODELS[provider];
+          const defaults = AI_MODELS[modelProvider];
           if (defaults) {
             newAi.apiKey = '';
             newAi.baseUrl = defaults.defaultBaseUrl;

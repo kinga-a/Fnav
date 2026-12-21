@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import Icon from './Icon';
 
 interface IconSelectorProps {
@@ -32,11 +32,6 @@ const IconSelector: React.FC<IconSelectorProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIcon, setSelectedIcon] = useState('Folder');
-
-  // 获取当前目标图标
-  const getCurrentIcon = () => {
-    return selectedIcon;
-  };
 
   // 过滤图标
   const filteredIcons = commonIcons.filter(icon => 

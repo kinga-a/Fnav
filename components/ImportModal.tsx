@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Upload, FileText, ArrowRight, Check, AlertCircle, FolderInput, ListTree, Database } from 'lucide-react';
+import { X, Upload, FileText, Check, AlertCircle, FolderInput, ListTree, Database } from 'lucide-react';
 import { Category, LinkItem, SearchConfig, AIConfig } from '../types';
 import { parseBookmarks } from '../services/bookmarkParser';
 import { toast } from './Toast';
@@ -24,7 +24,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
   onImportAIConfig
 }) => {
   const [step, setStep] = useState<'upload' | 'preview'>('upload');
-  const [file, setFile] = useState<File | null>(null);
+  const [, setFile] = useState<File | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzingMsg, setAnalyzingMsg] = useState('正在分析文件...');
 
@@ -148,24 +148,6 @@ const ImportModal: React.FC<ImportModalProps> = ({
     }
 
     return category.name;
-  };
-
-  // Parse JSON backup file
-  const parseJsonBackup = async (file: File): Promise<{ links: LinkItem[], categories: Category[], searchConfig?: SearchConfig, aiConfig?: AIConfig }> => {
-    const text = await file.text();
-    const data = JSON.parse(text);
-
-    // Validate the structure
-    if (!data.links || !Array.isArray(data.links) || !data.categories || !Array.isArray(data.categories)) {
-      throw new Error('Invalid backup file format');
-    }
-
-    return {
-      links: data.links,
-      categories: data.categories,
-      searchConfig: data.searchConfig,
-      aiConfig: data.aiConfig
-    };
   };
 
   // Parse links-only JSON file
@@ -379,7 +361,12 @@ const ImportModal: React.FC<ImportModalProps> = ({
     setImportType(type);
 
     try {
-        let result: { links: LinkItem[], categories: Category[], searchConfig?: SearchConfig, aiConfig?: AIConfig };
+        let result: {
+          links: LinkItem[];
+          categories: Category[];
+          searchConfig?: SearchConfig | undefined;
+          aiConfig?: AIConfig | undefined;
+        };
 
         if (type === 'html') {
             setAnalyzingMsg('正在解析 HTML 书签...');
@@ -888,8 +875,9 @@ const ImportModal: React.FC<ImportModalProps> = ({
                                                     onChange={(e) => {
                                                         const parentId = e.target.value;
                                                         const subCategories = getSubCategories(parentId);
-                                                        if (subCategories.length > 0) {
-                                                            setTargetCategoryId(subCategories[0].id);
+                                                        const firstSubCategory = subCategories[0];
+                                                        if (firstSubCategory) {
+                                                            setTargetCategoryId(firstSubCategory.id);
                                                         } else {
                                                             setTargetCategoryId(parentId);
                                                         }
@@ -908,9 +896,9 @@ const ImportModal: React.FC<ImportModalProps> = ({
                                                 {/* 子分类选择 */}
                                                 {(() => {
                                                     const currentCategory = categories.find(c => c.id === targetCategoryId);
-                                                    const parentId = currentCategory?.isSubcategory
+                                                    const parentId = (currentCategory?.isSubcategory
                                                         ? currentCategory.parentId
-                                                        : targetCategoryId;
+                                                        : targetCategoryId) || targetCategoryId;
                                                     const subCategories = getSubCategories(parentId);
 
                                                     return subCategories.length > 0 ? (

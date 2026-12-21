@@ -38,7 +38,7 @@ export function scrollToCategory(categoryId: string) {
     const container = getContainer();
     const offset = getHeaderOffset();
 
-    if (container === window) {
+    if (container instanceof Window) {
       const top = el.getBoundingClientRect().top + window.scrollY - offset;
       window.scrollTo({ top, behavior: 'smooth' });
     } else {

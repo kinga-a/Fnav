@@ -1,5 +1,5 @@
 import { useState, useCallback, useMemo, useEffect } from 'react';
-import { SearchMode, ExternalSearchSource, LinkItem } from '../../types';
+import { SearchMode, ExternalSearchSource } from '../../types';
 import { DEFAULT_SEARCH_SOURCES } from '../constants/defaultSearchSources';
 import { useLinksContext } from '../contexts/LinksContext';
 import { useConfigContext } from '../contexts/ConfigContext';

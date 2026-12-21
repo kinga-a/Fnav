@@ -1,9 +1,8 @@
 import React from 'react';
-import { Search, X, Plus, Moon, Sun, Menu, Settings, Upload, CheckSquare, LogOut, Lock, GripVertical, Edit3, ChevronLeft, ChevronRight, Layers } from 'lucide-react';
+import { Search, X, Plus, Moon, Sun, Menu, Settings, Upload, CheckSquare, LogOut, Lock, GripVertical, Edit3, ChevronLeft, Layers } from 'lucide-react';
 import { toast } from '../../../components/Toast';
 import { useConfigContext } from '../../contexts/ConfigContext';
 import { useAuthContext } from '../../contexts/AuthContext';
-import { useLinksContext } from '../../contexts/LinksContext';
 import MastodonTicker from '../../../components/MastodonTicker';
 import WeatherDisplay from '../../../components/WeatherDisplay';
 import { useState, useRef, useEffect } from 'react';
@@ -55,8 +54,8 @@ interface HeaderProps {
   onToggleDragSortMode: () => void;
   isEditMode: boolean;
   onToggleEditMode: () => void;
-  visitorEngineId?: string;
-  onVisitorEngineChange?: (id: string) => void;
+  visitorEngineId?: string | undefined;
+  onVisitorEngineChange?: ((id: string) => void) | undefined;
 }
 
 // Search Engine Options Component
@@ -70,7 +69,7 @@ function SearchEngineOptions({
   onSelect: (id: string) => void; 
   onClose: () => void;
   currentEngine: string;
-  customEngineIcon?: string;
+  customEngineIcon?: string | undefined;
   isInternal: boolean;
 }) {
   const { search } = useConfigContext();
@@ -117,7 +116,7 @@ function RenderEngineLogo({
   className = "" 
 }: { 
   engine: string; 
-  customIcon?: string; 
+  customIcon?: string | undefined;
   isInternal: boolean;
   className?: string;
 }) {
@@ -159,7 +158,7 @@ function RenderEngineLogo({
 export function Header({
   searchQuery, onSearchChange, isInternal, onInternalChange, onSearch, onAddLink, onOpenSettings,
   onOpenCatManager, onOpenBackup,
-  onOpenImport, onOpenAuth, onToggleSidebar, isBatchEditMode, onToggleBatchEditMode,
+  onOpenAuth, onToggleSidebar, isBatchEditMode, onToggleBatchEditMode,
   isMobileSearchOpen, onToggleMobileSearch,
   isSearchExpanded, setIsSearchExpanded,
   isDragSortMode, onToggleDragSortMode,
@@ -168,7 +167,6 @@ export function Header({
 }: HeaderProps) {
   const { ai, darkMode, setDarkMode, viewMode, setViewMode, ticker, weather, search } = useConfigContext();
   const { authToken, logout } = useAuthContext();
-  const { syncStatus } = useLinksContext();
   const [showDropdown, setShowDropdown] = useState(false);
   const [isToolsExpanded, setIsToolsExpanded] = useState(true);
   const dropdownTimer = useRef<NodeJS.Timeout | null>(null);
@@ -478,8 +476,8 @@ function HeaderSearch({
   isInternal: boolean; 
   onInternalChange: (val: boolean) => void;
   onSearch: (q: string) => void;
-  visitorEngineId?: string;
-  onVisitorEngineChange?: (id: string) => void;
+  visitorEngineId?: string | undefined;
+  onVisitorEngineChange?: ((id: string) => void) | undefined;
   isExpanded: boolean;
   setIsExpanded: (val: boolean) => void;
 }) {

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Check, X, AlertCircle, AlertTriangle, Info } from 'lucide-react';
+import { Check, X, AlertTriangle, Info } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
@@ -28,6 +28,7 @@ const Toast: React.FC<ToastProps> = ({ message, type = 'info', duration = 2000, 
       }, duration);
       return () => clearTimeout(timer);
     }
+    return undefined;
   }, [duration, onClose]);
 
   const handleClose = () => {

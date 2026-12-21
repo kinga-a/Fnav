@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function useModalA11y(isOpen: boolean, onClose: () => void, panelRef: RefObject<HTMLElement>) {
+export function useModalA11y(isOpen: boolean, onClose: () => void, panelRef: RefObject<HTMLElement | null>) {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -29,6 +29,8 @@ export function useModalA11y(isOpen: boolean, onClose: () => void, panelRef: Ref
       }
       const first = nodes[0];
       const last = nodes[nodes.length - 1];
+      if (!first || !last) return;
+
       const active = document.activeElement;
       if (event.shiftKey && (active === first || active === panel)) {
         event.preventDefault();

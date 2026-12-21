@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, ArrowUp, ArrowDown, Trash2, Edit2, Plus, Check, Lock, Unlock, Palette, Save } from 'lucide-react';
+import { X, ArrowUp, ArrowDown, Trash2, Edit2, Plus, Check, Lock, Palette, Save } from 'lucide-react';
 import { toast } from './Toast';
-import { Category } from '../types';
+import { Category, LinkItem } from '../types';
 import Icon from './Icon';
 import IconSelector from './IconSelector';
 import CategoryActionAuthModal from './CategoryActionAuthModal';
@@ -12,11 +12,11 @@ interface CategoryManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
   categories: Category[];
-  links: { id: string; categoryId: string; title: string }[];
+  links: LinkItem[];
   onUpdateCategories: (newCategories: Category[]) => void;
   onDeleteCategory: (id: string) => void;
-  onUpdateLinks?: (links: { id: string; categoryId: string; title: string }[]) => void;
-  onSaveCategories?: (newCategories: Category[], newLinks: { id: string; categoryId: string; title: string }[]) => void;
+  onUpdateLinks?: (links: LinkItem[]) => void;
+  onSaveCategories?: (newCategories: Category[], newLinks: LinkItem[]) => void;
   onVerifyPassword?: (password: string) => Promise<boolean>;
 }
 
@@ -26,8 +26,6 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
   categories,
   links,
   onUpdateCategories,
-  onDeleteCategory,
-  onUpdateLinks,
   onSaveCategories,
   onVerifyPassword
 }) => {
@@ -75,10 +73,6 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
   if (!isOpen) return null;
 
-  const getTopLevelCategories = () => {
-    return localCategories.filter(cat => !cat.isSubcategory && !cat.parentId);
-  };
-
   const getParentOptions = (excludeId?: string) => {
     return localCategories.filter(cat => {
       if (cat.id === excludeId) return false;
@@ -115,6 +109,7 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
     if (direction === 'down' && siblingIndex >= siblings.length - 1) return;
 
     const target = direction === 'up' ? siblings[siblingIndex - 1] : siblings[siblingIndex + 1];
+    if (!target) return;
 
     const newCats = localCategories.map(c => {
       if (c.id === cat.id) return { ...c, weight: target.weight ?? 0 };
@@ -337,7 +332,6 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                 const children = localCategories
                 .filter(cat => cat.parentId === category.id)
                 .sort((a, b) => (a.weight ?? 0) - (b.weight ?? 0));
-                const categoryIndex = localCategories.findIndex(c => c.id === category.id);
                 const isTopLevel = !category.isSubcategory && !category.parentId;
                 const siblings = localCategories.filter(c =>
                   isTopLevel ? (!c.isSubcategory && !c.parentId) : (c.parentId === category.parentId)

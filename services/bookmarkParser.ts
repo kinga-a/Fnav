@@ -54,7 +54,7 @@ export const parseBookmarks = async (file: File): Promise<ImportResult> => {
     let parentId: string | undefined;
 
     for (let i = 0; i < categoryPath.length; i++) {
-      const categoryName = categoryPath[i];
+      const categoryName = categoryPath[i] ?? '';
       categoryId = getCategoryId(categoryName, parentId);
       parentId = categoryId; // For next iteration, this becomes parent
     }
@@ -70,6 +70,8 @@ export const parseBookmarks = async (file: File): Promise<ImportResult> => {
 
     for (let i = 0; i < children.length; i++) {
       const node = children[i];
+      if (!node) continue;
+
       const tagName = node.tagName.toUpperCase();
 
       if (tagName === 'DT') {

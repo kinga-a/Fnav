@@ -13,7 +13,7 @@ import { toast } from '../../../components/Toast';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { MainContent } from './MainContent';
-import { LinkItem, Category } from '../../../types';
+import { LinkItem, LinkSaveInput, Category } from '../../../types';
 import { STORAGE_KEYS } from '../../constants';
 import AuthModal from '../../../components/AuthModal';
 
@@ -28,10 +28,10 @@ const ContextMenu = lazy(() => import('../../../components/ContextMenu'));
 const QRCodeModal = lazy(() => import('../../../components/QRCodeModal'));
 
 export function AppLayout() {
-  const { authToken, requiresAuth, isCheckingAuth, capabilities, login, logout, totpEnabled } = useAuthContext();
-  const { links = [], addLink, updateLink, deleteLink, deleteLinks, updateLinks, setLinksAndSync } = useLinksContext();
+  const { authToken, capabilities, login, totpEnabled } = useAuthContext();
+  const { links = [], updateLinks, setLinksAndSync } = useLinksContext();
   const { categories = [], categoryTree = [], setCategoriesAndSync, unlockedCategoryIds, unlockCategory } = useCategoriesContext();
-  const { ai: aiConfig, icon: iconConfig, viewMode, showPinnedWebsites, ticker, weather, website, webdav, search, setAI, setIcon, setWebsite, setShowPinned, setMastodon, setWeather, setWebDav, setSearch, setViewMode, setSubcategoryLayout } = useConfigContext();
+  const { ai: aiConfig, icon: iconConfig, viewMode, website, webdav, search, setAI, setWebsite, setShowPinned, setMastodon, setWeather, setWebDav, setSearch, setViewMode, setSubcategoryLayout } = useConfigContext();
 
   const {
     searchQuery, setSearchQuery, searchResults, isMobileSearchOpen, setIsMobileSearchOpen,
@@ -46,7 +46,7 @@ export function AppLayout() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
-  const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
+  const [activeCategoryId] = useState<string | null>(null);
 
   const [isDragSortMode, setIsDragSortMode] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
@@ -77,8 +77,6 @@ export function AppLayout() {
   const [qrCodeModal, setQrCodeModal] = useState<{
     isOpen: boolean; url: string; title: string;
   }>({ isOpen: false, url: '', title: '' });
-
-  const [pendingDragLinks, setPendingDragLinks] = useState<{ links: LinkItem[]; categories: Category[] } | null>(null);
 
   const [confirmDialog, setConfirmDialog] = useState<{
     message: string;
@@ -111,6 +109,8 @@ export function AppLayout() {
   const handleTouchStart = useCallback((e: TouchEvent) => {
     if (e.touches.length !== 1) return;
     const touch = e.touches[0];
+    if (!touch) return;
+
     const isEdge = touch.clientX < EDGE_THRESHOLD;
     const isInSidebar = sidebarOpen && touch.clientX < SIDEBAR_WIDTH;
     if (!isEdge && !isInSidebar) return;
@@ -126,6 +126,8 @@ export function AppLayout() {
     const state = dragState.current;
     if (!state.isActive || e.touches.length !== 1) return;
     const touch = e.touches[0];
+    if (!touch) return;
+
     const deltaX = touch.clientX - state.startX;
     const deltaY = touch.clientY - state.startY;
     if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > 10) {
@@ -266,11 +268,12 @@ export function AppLayout() {
 
   // ===== 修复：确保保存时 id 有效，且使用最新的 links 状态 =====
   // keepOpen: 批量添加模式下保持弹窗打开
-  const handleSaveLink = useCallback((link: LinkItem, keepOpen?: boolean) => {
-    // 确保 id 有效，如果无效则生成新 id
-    const validLink = {
+  const handleSaveLink = useCallback((link: LinkSaveInput, keepOpen?: boolean) => {
+    // 确保 id 有效，如果无效则生成新 id；新建链接补齐创建时间
+    const validLink: LinkItem = {
       ...link,
       id: link.id && link.id.trim() !== '' ? link.id : `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`,
+      createdAt: link.createdAt ?? editingLink?.createdAt ?? Date.now(),
     };
 
     // [新增] 重复书签校验：相同规范化 URL 不允许重复添加（编辑时排除自身）
@@ -365,8 +368,11 @@ export function AppLayout() {
         if (desc && desc !== '生成描述失败' && desc !== '请在设置中配置 API Key') {
           const idx = updatedLinks.findIndex(l => l.id === link.id);
           if (idx !== -1) {
-            updatedLinks[idx] = { ...updatedLinks[idx], description: desc };
-            successCount++;
+            const currentLink = updatedLinks[idx];
+            if (currentLink) {
+              updatedLinks[idx] = { ...currentLink, description: desc };
+              successCount++;
+            }
           }
         } else {
           failCount++;
@@ -477,7 +483,14 @@ export function AppLayout() {
         {isBackupModalOpen && <BackupModal isOpen={isBackupModalOpen} onClose={() => setIsBackupModalOpen(false)} links={links} categories={categories} onRestore={(newLinks, newCats) => setLinksAndSync(newLinks, newCats)} webDavConfig={webdav || { url: '', username: '', password: '', enabled: false }} onSaveWebDavConfig={setWebDav} searchConfig={search || { mode: 'internal', externalSources: [] }} onRestoreSearchConfig={setSearch} aiConfig={aiConfig} onRestoreAIConfig={setAI} />}
         {isImportModalOpen && <ImportModal isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} existingLinks={links} categories={categories} onImport={(newLinks, newCats) => setLinksAndSync(newLinks, newCats)} />}
         {isSettingsModalOpen && <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} authToken={authToken} onSettingsLoaded={(settings) => { setAI(settings.ai); setWebsite({ ...website, passwordExpiry: settings.passwordExpiry }); setMastodon(settings.ticker); setWeather(settings.weather); setShowPinned(settings.showPinnedWebsites); if (settings.defaultViewMode) setViewMode(settings.defaultViewMode); if (settings.subcategoryLayout) setSubcategoryLayout(settings.subcategoryLayout); }} onImportClick={() => { setIsSettingsModalOpen(false); setIsImportModalOpen(true); }} onBackupClick={() => { setIsSettingsModalOpen(false); setIsBackupModalOpen(true); }} />}
-        {isSearchConfigModalOpen && <SearchConfigModal isOpen={isSearchConfigModalOpen} onClose={() => setIsSearchConfigModalOpen(false)} />}
+        {isSearchConfigModalOpen && (
+          <SearchConfigModal
+            isOpen={isSearchConfigModalOpen}
+            onClose={() => setIsSearchConfigModalOpen(false)}
+            searchConfig={search || { mode: 'internal', externalSources: [] }}
+            onSave={setSearch}
+          />
+        )}
         {contextMenu.isOpen && contextMenu.link && (
           <ContextMenu isOpen={contextMenu.isOpen} position={contextMenu.position} link={contextMenu.link} onClose={() => setContextMenu(prev => ({ ...prev, isOpen: false }))} onCopyLink={() => { navigator.clipboard.writeText(contextMenu.link!.url); setContextMenu(prev => ({ ...prev, isOpen: false })); }} onShowQRCode={(url, title) => { setQrCodeModal({ isOpen: true, url, title }); setContextMenu(prev => ({ ...prev, isOpen: false })); }} onEdit={() => { setEditingLink(contextMenu.link!); setIsModalOpen(true); setContextMenu(prev => ({ ...prev, isOpen: false })); }} onDelete={() => { handleDeleteLink(contextMenu.link!.id); setContextMenu(prev => ({ ...prev, isOpen: false })); }} onTogglePin={() => {
             const targetLink = contextMenu.link!;

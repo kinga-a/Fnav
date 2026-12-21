@@ -51,6 +51,55 @@ const callOpenAICompatible = async (config: AIConfig, systemPrompt: string, user
 };
 
 /**
+ * Call Anthropic Messages API (or an Anthropic-compatible endpoint).
+ */
+const callClaudeAPI = async (config: AIConfig, systemPrompt: string, userPrompt: string): Promise<string> => {
+    try {
+        let baseUrl = (config.baseUrl || 'https://api.anthropic.com').replace(/\/$/, '');
+
+        if (!baseUrl.endsWith('/v1/messages')) {
+            baseUrl = baseUrl.endsWith('/v1')
+                ? `${baseUrl}/messages`
+                : `${baseUrl}/v1/messages`;
+        }
+
+        const response = await fetch(baseUrl, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-api-key': config.apiKey,
+                'anthropic-version': '2023-06-01',
+            },
+            body: JSON.stringify({
+                model: config.model || 'claude-sonnet-4-5',
+                max_tokens: 1024,
+                system: systemPrompt,
+                messages: [
+                    { role: 'user', content: userPrompt }
+                ],
+                temperature: 0.7,
+            })
+        });
+
+        if (!response.ok) {
+            const err = await response.text();
+            console.error('Claude API Error:', err);
+            return '';
+        }
+
+        const data = await response.json();
+        const textBlock = Array.isArray(data.content)
+            ? data.content.find((block: { type?: string; text?: unknown }) => block?.type === 'text')
+            : undefined;
+
+        return typeof textBlock?.text === 'string' ? textBlock.text.trim() : '';
+    } catch (e) {
+        console.error('Claude Call Failed', e);
+        return '';
+    }
+};
+
+/**
  * Uses configured AI to generate a description
  */
 export const generateLinkDescription = async (title: string, url: string, config: AIConfig): Promise<string> => {
@@ -118,6 +167,13 @@ export const suggestCategory = async (title: string, url: string, categories: {i
                 contents: `Task: Categorize this website.\n${prompt}`,
             });
             return response.text ? response.text.trim() : null;
+        } else if (config.provider === 'claude') {
+            const result = await callClaudeAPI(
+                config,
+                'You are an intelligent classification assistant. You only output the category ID.',
+                prompt
+            );
+            return result || null;
         } else {
              // OpenAI Compatible
             const result = await callOpenAICompatible(

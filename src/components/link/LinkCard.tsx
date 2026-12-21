@@ -14,9 +14,9 @@ interface LinkCardProps {
   onDelete: (id: string) => void;
   onContextMenu: (e: React.MouseEvent, link: LinkItem) => void;
   isDraggable?: boolean;
-  authToken?: string | null;
+  authToken?: string | null | undefined;
   isEditMode?: boolean;
-  onWeightChange?: (linkId: string, weight: number) => void;
+  onWeightChange?: ((linkId: string, weight: number) => void) | undefined;
 }
 
 // 从文本生成颜色（纯计算，无异步）
@@ -33,9 +33,9 @@ function generateColorFromText(text: string): string {
 function hslToRgbString(hsl: string): string {
   const m = hsl.match(/hsl\((\d+),\s*(\d+)%,\s*(\d+)%\)/);
   if (!m) return '59, 130, 246';
-  const h = parseInt(m[1], 10);
-  const s = parseInt(m[2], 10) / 100;
-  const l = parseInt(m[3], 10) / 100;
+  const h = parseInt(m[1] ?? '0', 10);
+  const s = parseInt(m[2] ?? '0', 10) / 100;
+  const l = parseInt(m[3] ?? '0', 10) / 100;
   const k = (n: number) => (n + h / 30) % 12;
   const a = s * Math.min(l, 1 - l);
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
@@ -47,8 +47,8 @@ function hslToRgbString(hsl: string): string {
 
 function LinkCardInner({
   link, viewMode, isBatchEditMode, isSelected,
-  onToggleSelection, onEdit, onDelete, onContextMenu,
-  isDraggable = true, authToken, isEditMode = false, onWeightChange,
+  onToggleSelection, onContextMenu,
+  isDraggable = true, isEditMode = false, onWeightChange,
 }: LinkCardProps) {
   const [imgError, setImgError] = useState(false);
   // 图标加载失败时先降级尝试 Xinac API，仍失败才显示首字母
@@ -117,6 +117,8 @@ function LinkCardInner({
     if (isBatchEditMode || isEditMode || (isDraggable && !isBatchEditMode)) return;
     e.preventDefault();
     const touch = e.touches[0];
+    if (!touch) return;
+
     (e.currentTarget as any).dataset.touchX = String(touch.clientX);
     (e.currentTarget as any).dataset.touchY = String(touch.clientY);
 
@@ -143,6 +145,8 @@ function LinkCardInner({
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
     if (!touchTimerRef.current) return;
     const touch = e.touches[0];
+    if (!touch) return;
+
     const startX = parseFloat((e.currentTarget as any).dataset.touchX || '0');
     const startY = parseFloat((e.currentTarget as any).dataset.touchY || '0');
     if (Math.abs(touch.clientX - startX) > 10 || Math.abs(touch.clientY - startY) > 10) {
@@ -163,7 +167,7 @@ function LinkCardInner({
         WebkitUserSelect: 'none',
         userSelect: 'none',
         WebkitTouchCallout: 'none',
-      }}
+      } as React.CSSProperties}
       className={`link-card group relative transition-all duration-200 ${
         isSelected
           ? 'bg-red-50 dark:bg-red-900/30 border-red-200 dark:border-red-800'

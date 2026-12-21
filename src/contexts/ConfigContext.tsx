@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useReducer, useCallback, useEffect, useMemo } from 'react';
 import {
-  AppConfig, AIConfig, WebsiteConfig, WebDavConfig,
+  AIConfig, WebsiteConfig, WebDavConfig,
   SearchConfig, IconConfig, TickerConfig, WeatherConfig,
 } from '../../types';
-import { STORAGE_KEYS, DEFAULT_ICON_CONFIG } from '../constants';
+import { DEFAULT_ICON_CONFIG } from '../constants';
 import { configManager } from '../utils/configManager';
 
 // --- Types ---

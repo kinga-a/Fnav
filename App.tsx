@@ -1,4 +1,3 @@
-import React from 'react';
 import { AppProvider } from './src/contexts/AppProvider';
 import { AppLayout } from './src/components/layout/AppLayout';
 import { ToastContainer, useToast } from './components/Toast';

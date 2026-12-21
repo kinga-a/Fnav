@@ -69,7 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const token = localStorage.getItem(STORAGE_KEYS.AUTH_KEY);
       const res = await fetch(`${API_ENDPOINTS.STORAGE}?checkAuth=true`, {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
       });
       const data = await res.json();
       dispatch({ type: 'SET_REQUIRES_AUTH', payload: data.requiresAuth });
@@ -123,7 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.error('Login response missing token:', data);
       return { ok: false };
     } catch (e) {
-      if (e.name === 'AbortError') {
+      if (e instanceof Error && e.name === 'AbortError') {
         console.error('Login timeout');
       } else {
         console.error('Login error:', e);

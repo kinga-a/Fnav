@@ -1,9 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { LayoutGrid, Settings, X, Lock, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { useCategoriesContext, CategoryWithChildren } from '../../contexts/CategoriesContext';
+import { useCallback, useEffect, useState } from 'react';
+import { Settings, X, Lock, ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useCategoriesContext } from '../../contexts/CategoriesContext';
 import { useConfigContext } from '../../contexts/ConfigContext';
 import { useAuthContext } from '../../contexts/AuthContext';
-import { useLinksContext } from '../../contexts/LinksContext';
 import { scrollToCategory } from '../../utils/scrollToCategory';
 import Icon from '../../../components/Icon';
 import { Category } from '../../../types';
@@ -24,7 +23,6 @@ export function Sidebar({
   onClose,
   activeCategoryId,
   onOpenCatManager,
-  onOpenBackup,
   onUnlockCategory,
   dragOffset = 0,
   isDragging = false,
@@ -32,7 +30,6 @@ export function Sidebar({
   const { categoryTree, expandedCategories, toggleExpand, unlockedCategoryIds } = useCategoriesContext();
   const { showPinnedWebsites, ai } = useConfigContext();
   const { authToken } = useAuthContext();
-  const { syncStatus } = useLinksContext();
   const [isCollapsed, setIsCollapsed] = useState(false);
   // 监听视口宽度：DevTools 切响应式时 React 不会自动重渲染，
   // 不加这个会导致从手机视口切到 PC 视口后，内联 transform 残留把侧边栏藏起来
@@ -45,10 +42,10 @@ export function Sidebar({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const handleCategoryClick = useCallback((cat: CategoryWithChildren) => {
+  const handleCategoryClick = useCallback((cat: Category) => {
     const isLocked = cat.hasPassword && !unlockedCategoryIds.has(cat.id);
     if (isLocked) {
-      onUnlockCategory(cat as Category);
+      onUnlockCategory(cat);
       return;
     }
 
@@ -63,7 +60,7 @@ export function Sidebar({
     onClose();
   }, [toggleExpand, onClose, unlockedCategoryIds, onUnlockCategory]);
 
-  const renderCategoryNode = (cat: CategoryWithChildren, level: number = 0) => {
+  const renderCategoryNode = (cat: Category, level: number = 0) => {
     const isExpanded = expandedCategories.has(cat.id);
     const isActive = activeCategoryId === cat.id;
     const hasChildren = cat.children && cat.children.length > 0;
@@ -99,7 +96,7 @@ export function Sidebar({
 
         {hasChildren && isExpanded && !isCollapsed && !isLocked && (
           <div className="space-y-1 mt-1">
-            {cat.children.map(child => renderCategoryNode(child, level + 1))}
+            {(cat.children ?? []).map(child => renderCategoryNode(child, level + 1))}
           </div>
         )}
       </div>

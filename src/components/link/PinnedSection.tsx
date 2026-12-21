@@ -13,10 +13,10 @@ interface PinnedSectionProps {
   onEditLink: (link: LinkItem) => void;
   onDeleteLink: (id: string) => void;
   onContextMenu: (e: React.MouseEvent, link: LinkItem) => void;
-  authToken?: string | null;
+  authToken?: string | null | undefined;
   isDraggable?: boolean;
   isEditMode?: boolean;
-  onWeightChange?: (linkId: string, weight: number) => void;
+  onWeightChange?: ((linkId: string, weight: number) => void) | undefined;
 }
 
 export function PinnedSection({

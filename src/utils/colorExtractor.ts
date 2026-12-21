@@ -46,10 +46,10 @@ export async function extractColorFromImage(imgUrl: string): Promise<ExtractedCo
       let sampleCount = 0;
 
       for (let i = 0; i < data.length; i += 4) {
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const a = data[i + 3];
+        const r = data[i] ?? 0;
+        const g = data[i + 1] ?? 0;
+        const b = data[i + 2] ?? 0;
+        const a = data[i + 3] ?? 0;
 
         // 跳过透明或接近透明的像素
         if (a < 128) continue;
@@ -84,7 +84,7 @@ export async function extractColorFromImage(imgUrl: string): Promise<ExtractedCo
       }
 
       if (dominantColor) {
-        const [r, g, b] = dominantColor.split(',').map(Number);
+        const [r = 0, g = 0, b = 0] = dominantColor.split(',').map(Number);
 
         // 转换为不同格式
         const hex = rgbToHex(r, g, b);

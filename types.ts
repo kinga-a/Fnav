@@ -2,38 +2,76 @@ export interface LinkItem {
   id: string;
   title: string;
   url: string;
-  icon?: string;
-  description?: string;
+  icon?: string | undefined;
+  description?: string | undefined;
   categoryId: string;
   createdAt: number;
-  pinned?: boolean;
-  pinnedOrder?: number;
-  order?: number;
-  weight?: number;
-  iconType?: string;
-  iconConfig?: Record<string, unknown>;
-  customIconUrl?: string;
-  edgeoneBlobUrl?: string;
-  cloudflareR2Url?: string;
-  isPrivate?: boolean; // 私人书签
+  pinned?: boolean | undefined;
+  pinnedOrder?: number | undefined;
+  order?: number | undefined;
+  weight?: number | undefined;
+  iconType?: string | undefined;
+  iconConfig?: Record<string, unknown> | undefined;
+  customIconUrl?: string | undefined;
+  edgeoneBlobUrl?: string | undefined;
+  cloudflareR2Url?: string | undefined;
+  isPrivate?: boolean | undefined; // 私人书签
 }
+
+export type LinkSaveInput = Omit<LinkItem, 'id' | 'createdAt'> & {
+  id?: string | undefined;
+  createdAt?: number | undefined;
+};
 
 export interface Category {
   id: string;
   name: string;
   icon: string;
-  password?: string;
-  hasPassword?: boolean;
-  clearPassword?: boolean;
-  parentId?: string;
-  isSubcategory?: boolean;
-  weight?: number;
+  password?: string | undefined;
+  hasPassword?: boolean | undefined;
+  clearPassword?: boolean | undefined;
+  parentId?: string | undefined;
+  isSubcategory?: boolean | undefined;
+  weight?: number | undefined;
+  children?: Category[] | undefined;
+}
+
+export interface CategoryWithChildren extends Category {
+  children: CategoryWithChildren[];
 }
 
 export interface AppState {
   links: LinkItem[];
   categories: Category[];
   darkMode: boolean;
+}
+
+export type ViewMode = 'compact' | 'detailed';
+export type SubcategoryLayout = 'vertical' | 'tab';
+
+export interface AppViewConfig {
+  mode?: ViewMode | undefined;
+  defaultMode?: ViewMode | undefined;
+}
+
+export interface AppUIConfig {
+  showPinnedWebsites?: boolean | undefined;
+  darkMode?: boolean | null | undefined;
+  subcategoryLayout?: SubcategoryLayout | undefined;
+}
+
+export interface AppConfig {
+  view?: AppViewConfig | undefined;
+  ui?: AppUIConfig | undefined;
+  ai?: AIConfig | undefined;
+  website?: WebsiteConfig | undefined;
+  webdav?: WebDavConfig | undefined;
+  search?: SearchConfig | undefined;
+  icon?: IconConfig | undefined;
+  ticker?: TickerConfig | undefined;
+  weather?: WeatherConfig | undefined;
+  mastodon?: TickerConfig | undefined;
+  preferences?: Record<string, unknown> | undefined;
 }
 
 export interface WebDavConfig {
@@ -56,12 +94,12 @@ export interface AIConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
-  providers?: Partial<Record<AIProvider, AIProviderConfig>>;
-  websiteTitle?: string;
-  faviconUrl?: string;
-  navigationName?: string;
-  sidebarNavigationName?: string;
-  defaultViewMode?: 'compact' | 'detailed';
+  providers?: Partial<Record<AIProvider, AIProviderConfig>> | undefined;
+  websiteTitle?: string | undefined;
+  faviconUrl?: string | undefined;
+  navigationName?: string | undefined;
+  sidebarNavigationName?: string | undefined;
+  defaultViewMode?: ViewMode | undefined;
 }
 
 // 图标获取方式类型
@@ -106,27 +144,56 @@ export interface WebsiteConfig {
 // 搜索模式类型
 export type SearchMode = 'internal' | 'external' | 'hybrid';
 
-// 搜索来源配置
-export interface SearchSourceConfig {
+// 搜索引擎/搜索来源配置
+export interface SearchEngine {
   id: string;
   name: string;
   url: string;
-  enabled: boolean;
+  icon?: string | undefined;
+  enabled?: boolean | undefined;
+  createdAt?: number | undefined;
 }
+
+// 搜索来源配置
+export type SearchSourceConfig = SearchEngine;
+export type ExternalSearchSource = SearchEngine;
 
 // 搜索配置
 export interface SearchConfig {
   mode: SearchMode;
-  externalSources: SearchSourceConfig[];
-  defaultEngine?: string;
+  externalSources: SearchEngine[];
+  defaultEngine?: string | undefined;
+  selectedSource?: SearchEngine | null | undefined;
+  customEngineUrl?: string | undefined;
+  customEngineIcon?: string | undefined;
 }
+
+// 天气服务商
+export type WeatherProvider =
+  | 'jinrishici'
+  | 'qweather'
+  | 'openweather'
+  | 'visualcrossing'
+  | 'accuweather';
+
+export type WeatherUnit = 'celsius' | 'fahrenheit';
 
 // 天气配置
 export interface WeatherConfig {
   enabled: boolean;
-  city: string;
-  apiKey?: string;
-  provider?: string;
+  city?: string | undefined;
+  apiKey?: string | undefined;
+  provider?: WeatherProvider | undefined;
+  unit?: WeatherUnit | undefined;
+  qweatherHost?: string | undefined;
+  qweatherApiKey?: string | undefined;
+  qweatherLocation?: string | undefined;
+  openweatherApiKey?: string | undefined;
+  openweatherCity?: string | undefined;
+  visualcrossingApiKey?: string | undefined;
+  visualcrossingLocation?: string | undefined;
+  accuweatherApiKey?: string | undefined;
+  accuweatherLocation?: string | undefined;
 }
 
 // Mastodon/Ticker 配置
@@ -157,7 +224,7 @@ export interface TickerConfig {
   hitokotoUrl?: string;
 }
 // AI Provider 类型
-export type AIProvider = 'gemini' | 'openai' | 'claude' | 'custom';
+export type AIProvider = 'google' | 'gemini' | 'openai' | 'claude' | 'custom';
 
 // 默认分类
 export const DEFAULT_CATEGORIES: Category[] = [

@@ -4,7 +4,7 @@ import { toast } from './Toast';
 
 interface AuthModalProps {
   isOpen: boolean;
-  onLogin: (password: string, totp?: string) => Promise<{ ok: boolean; error?: string }>;
+  onLogin: (password: string, totp?: string) => Promise<{ ok: boolean; error?: string; recovery?: string }>;
   onClose: () => void;
   totpEnabled?: boolean;
 }
@@ -29,6 +29,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onLogin, onClose, totpEna
       const t = setTimeout(() => { setMounted(false); setClosing(false); }, EXIT_MS);
       return () => clearTimeout(t);
     }
+    return undefined;
   }, [isOpen, mounted]);
 
   if (!mounted) return null;

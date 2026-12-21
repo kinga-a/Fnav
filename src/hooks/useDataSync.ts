@@ -30,7 +30,9 @@ export function useDataSync() {
           const idx = cats.findIndex((c: Category) => c.id === 'common');
           if (idx > 0) {
             const common = cats[idx];
-            cats = [common, ...cats.slice(0, idx), ...cats.slice(idx + 1)];
+            if (common) {
+              cats = [common, ...cats.slice(0, idx), ...cats.slice(idx + 1)];
+            }
           }
         }
 
@@ -48,7 +50,7 @@ export function useDataSync() {
   }, []);
 
   // 从 KV 加载链接和分类（带密码过滤）
-  const loadFromCloud = useCallback(async (unlockedCats?: Set<string>): Promise<{ links: LinkItem[]; categories: Category[] } | null> => {
+  const loadFromCloud = useCallback(async (_unlockedCats?: Set<string>): Promise<{ links: LinkItem[]; categories: Category[] } | null> => {
     try {
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;

@@ -1,4 +1,3 @@
-import React from 'react';
 import CardSkeleton from '../../../components/CardSkeleton';
 
 interface ContentSkeletonProps {

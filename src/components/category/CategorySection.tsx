@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState, useEffect, useMemo } from 'react';
 import { SortableContext, rectSortingStrategy } from '@dnd-kit/sortable';
-import { LinkItem, Category } from '../../../types';
+import { LinkItem } from '../../../types';
 import { CategoryWithChildren } from '../../contexts/CategoriesContext';
 import { LinkCard } from '../link/LinkCard';
 
@@ -16,10 +16,10 @@ interface CategorySectionProps {
   onEditLink: (link: LinkItem) => void;
   onDeleteLink: (id: string) => void;
   onContextMenu: (e: React.MouseEvent, link: LinkItem) => void;
-  authToken?: string | null;
+  authToken?: string | null | undefined;
   isDraggable?: boolean;
   isEditMode?: boolean;
-  onWeightChange?: (linkId: string, weight: number) => void;
+  onWeightChange?: ((linkId: string, weight: number) => void) | undefined;
 }
 
 export function CategorySection({
@@ -52,8 +52,9 @@ export function CategorySection({
   // 当前激活的子分类标签（默认第一个）
   const [activeSubcategory, setActiveSubcategory] = useState<string | null>(null);
   useEffect(() => {
-    if (subcategoryTabs.length > 0 && !subcategoryTabs.some(({ child }) => child.id === activeSubcategory)) {
-      setActiveSubcategory(subcategoryTabs[0].child.id);
+    const firstTab = subcategoryTabs[0];
+    if (firstTab && !subcategoryTabs.some(({ child }) => child.id === activeSubcategory)) {
+      setActiveSubcategory(firstTab.child.id);
     }
   }, [subcategoryTabs, activeSubcategory]);
 

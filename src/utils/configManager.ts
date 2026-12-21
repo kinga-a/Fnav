@@ -1,4 +1,4 @@
-import { AppConfig, WebDavConfig, SearchConfig, IconConfig, AIConfig, WebsiteConfig, TickerConfig, WeatherConfig } from '../types';
+import { AppConfig, WebDavConfig, SearchConfig, IconConfig, AIConfig, WebsiteConfig, TickerConfig, WeatherConfig } from '../../types';
 import { STORAGE_KEYS } from '../constants';
 
 // 默认配置
@@ -186,7 +186,10 @@ class ConfigManager {
    * 获取视图模式
    */
   getViewMode(): { mode: 'compact' | 'detailed'; defaultMode?: 'compact' | 'detailed' } {
-    return this.config.view || { mode: 'detailed', defaultMode: 'detailed' };
+    return {
+      mode: this.config.view?.mode ?? 'detailed',
+      defaultMode: this.config.view?.defaultMode ?? 'detailed',
+    };
   }
 
   /**

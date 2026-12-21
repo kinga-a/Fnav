@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { DndContext, closestCenter, DragEndEvent, SensorDescriptor } from '@dnd-kit/core';
+import { DndContext, closestCenter } from '@dnd-kit/core';
 import { useLinksContext } from '../../contexts/LinksContext';
 import { useCategoriesContext } from '../../contexts/CategoriesContext';
 import { useConfigContext } from '../../contexts/ConfigContext';
@@ -33,11 +33,11 @@ export function MainContent({
   isDragSortMode, isEditMode, onWeightChange, isInternal,
 }: MainContentProps) {
   const { links = [], pinnedLinks = [], getLinksByCategory } = useLinksContext();
-  const { categoryTree = [], categories = [], unlockedCategoryIds } = useCategoriesContext();
+  const { categoryTree = [], unlockedCategoryIds } = useCategoriesContext();
   const { showPinnedWebsites = true, viewMode = 'compact', subcategoryLayout = 'tab' } = useConfigContext();
   const { authToken } = useAuthContext();
   const { sensors, handleDragEnd, handlePinnedDragEnd } = useDragSort();
-  const [activeCategory, setActiveCategory] = useState<string | null>(null);
+  const [, setActiveCategory] = useState<string | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
 
   const safeGetLinksByCategory = useCallback((categoryId: string) => {
@@ -161,8 +161,6 @@ export function MainContent({
               onEditLink={onEditLink}
               onDeleteLink={onDeleteLink}
               onContextMenu={onContextMenu}
-              onDragEnd={handlePinnedDragEnd}
-              sensors={sensors}
               authToken={authToken}
               isDraggable={isDragSortMode}
               isEditMode={isEditMode}

@@ -43,8 +43,13 @@ const SearchConfigModal: React.FC<SearchConfigModalProps> = ({ isOpen, onClose, 
     const list = [...(localConfig.externalSources || [])];
     const targetIndex = direction === 'up' ? index - 1 : index + 1;
     if (targetIndex < 0 || targetIndex >= list.length) return;
-    
-    [list[index], list[targetIndex]] = [list[targetIndex], list[index]];
+
+    const current = list[index];
+    const target = list[targetIndex];
+    if (!current || !target) return;
+
+    list[index] = target;
+    list[targetIndex] = current;
     setLocalConfig(prev => ({ ...prev, externalSources: list }));
   };
 
@@ -123,7 +128,7 @@ const SearchConfigModal: React.FC<SearchConfigModalProps> = ({ isOpen, onClose, 
                 {SEARCH_ENGINES.map(engine => (
                   <option key={engine.id} value={engine.id}>{engine.name}</option>
                 ))}
-                {(localConfig.externalSources || []).filter(e => e.id === 'custom').map(e => (
+                {(localConfig.externalSources || []).filter(e => e.id === 'custom').map(() => (
                   <option key="custom" value="custom">自定义搜索引擎</option>
                 ))}
               </select>

@@ -1,4 +1,4 @@
-import { Category, LinkItem, WebDavConfig, SearchConfig, AIConfig } from "../types";
+import { WebDavConfig } from "../types";
 
 // 通过后端代理访问 WebDAV，避免浏览器 CORS 与凭据外送
 // [安全] 携带管理员 Token（Authorization: Bearer），服务端认证后才允许代理请求

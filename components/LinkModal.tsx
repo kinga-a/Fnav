@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Sparkles, Loader2, Pin, Wand2, Trash2, Globe } from 'lucide-react';
-import { LinkItem, Category, AIConfig, IconSourceType, IconConfig } from '../types';
+import { LinkItem, LinkSaveInput, Category, AIConfig, IconSourceType, IconConfig } from '../types';
 import { generateLinkDescription, suggestCategory } from '../services/geminiService';
 import { toast } from './Toast';
 import { STORAGE_KEYS } from '../src/constants';
@@ -9,17 +9,17 @@ import { useModalA11y } from '../src/hooks/useModalA11y';
 interface LinkModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSave: (link: Omit<LinkItem, 'id' | 'createdAt'>, keepOpen?: boolean) => void;
-  onDelete?: (id: string) => void;
+  onSave: (link: LinkSaveInput, keepOpen?: boolean) => void;
+  onDelete?: ((id: string) => void) | undefined;
   categories: Category[];
   initialData?: LinkItem;
   aiConfig: AIConfig;
-  defaultCategoryId?: string;
+  defaultCategoryId?: string | undefined;
   iconConfig?: IconConfig;
   supportsUpload?: boolean;
 }
 
-const LinkModal: React.FC<LinkModalProps> = ({ isOpen, onClose, onSave, onDelete, categories, initialData, aiConfig, defaultCategoryId, iconConfig, supportsUpload = true }) => {
+const LinkModal: React.FC<LinkModalProps> = ({ isOpen, onClose, onSave, onDelete, categories, initialData, aiConfig, defaultCategoryId, supportsUpload = true }) => {
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
   const [formErrors, setFormErrors] = useState({ title: false, url: false });
@@ -183,6 +183,7 @@ const LinkModal: React.FC<LinkModalProps> = ({ isOpen, onClose, onSave, onDelete
       const t = setTimeout(() => { setMounted(false); setClosing(false); }, 200);
       return () => clearTimeout(t);
     }
+    return undefined;
   }, [isOpen, mounted]);
 
   useEffect(() => {
@@ -192,6 +193,7 @@ const LinkModal: React.FC<LinkModalProps> = ({ isOpen, onClose, onSave, onDelete
       }, 1000);
       return () => clearTimeout(timer);
     }
+    return undefined;
   }, [showSuccessMessage]);
 
   const getSubCategories = (parentId: string) => {
@@ -303,6 +305,7 @@ const LinkModal: React.FC<LinkModalProps> = ({ isOpen, onClose, onSave, onDelete
 
       return () => clearTimeout(timer);
     }
+    return undefined;
   }, [url, autoFetchIcon, initialData]);
 
   const handleDelete = () => {
@@ -403,7 +406,7 @@ const LinkModal: React.FC<LinkModalProps> = ({ isOpen, onClose, onSave, onDelete
     try {
         const descPromise = generateLinkDescription(title, url, aiConfig);
 
-        let catPromise = Promise.resolve(null);
+        let catPromise: Promise<string | null> = Promise.resolve(null);
         if (!initialData) {
             catPromise = suggestCategory(title, url, categories, aiConfig);
         }

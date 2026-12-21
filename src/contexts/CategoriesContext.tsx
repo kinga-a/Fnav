@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useReducer, useCallback, useMemo } from 'react';
-import { Category, LinkItem, DEFAULT_CATEGORIES } from '../../types';
+import { Category, LinkItem } from '../../types';
 import { STORAGE_KEYS, API_ENDPOINTS } from '../constants';
 import { useAuthContext } from './AuthContext';
 import { toast } from '../../components/Toast';
@@ -83,8 +83,8 @@ function buildCategoryTree(cats: Category[]): CategoryWithChildren[] {
 export function CategoriesProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(categoriesReducer, {
     categories: [],
-    unlockedCategoryIds: new Set(JSON.parse(localStorage.getItem('unlocked_categories') || '[]')),
-    expandedCategories: new Set(),
+    unlockedCategoryIds: new Set<string>(JSON.parse(localStorage.getItem('unlocked_categories') || '[]') as string[]),
+    expandedCategories: new Set<string>(),
   });
 
   const { authToken } = useAuthContext();

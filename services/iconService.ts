@@ -1,4 +1,4 @@
-import { IconConfig, IconSourceType } from '../types';
+import { IconConfig } from '../types';
 
 export class IconService {
   private config: IconConfig;
