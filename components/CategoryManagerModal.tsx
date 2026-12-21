@@ -340,9 +340,9 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
 
                 return (
                   <React.Fragment key={category.id}>
-                    <div className={`flex flex-col p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg group gap-2 ${level > 0 ? 'ml-6' : ''}`}>
-                      <div className="flex items-center gap-2">
-                        <div className="flex flex-col gap-1 mr-2">
+                    <div className={`flex min-w-0 flex-col p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg group gap-2 ${level > 0 ? 'ml-6' : ''}`}>
+                      <div className={`flex gap-2 ${editingId === category.id ? 'items-start' : 'items-center'}`}>
+                        <div className="flex shrink-0 flex-col gap-1 mr-2">
                           <button
                             onClick={() => handleMove(category.id, 'up')}
                             disabled={siblingIndex === 0}
@@ -359,29 +359,29 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                           </button>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
                           {editingId === category.id && category.id !== 'common' ? (
-                            <div className="flex flex-col gap-2">
-                              <div className="flex items-center gap-2">
+                            <div className="flex w-full min-w-0 flex-col gap-2">
+                              <div className="flex min-w-0 items-center gap-2">
                                 <Icon name={editIcon} size={16} />
                                 <input
                                   type="text"
                                   value={editName}
                                   onChange={(e) => setEditName(e.target.value)}
-                                  className="flex-1 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
+                                  className="min-w-0 flex-1 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
                                   placeholder="分类名称"
                                   autoFocus
                                 />
-                                <button type="button" className="p-1 text-slate-400 hover:text-blue-600 transition-colors" onClick={() => openIconSelector('edit')} title="选择图标">
+                                <button type="button" className="shrink-0 p-1 text-slate-400 hover:text-blue-600 transition-colors" onClick={() => openIconSelector('edit')} title="选择图标">
                                   <Palette size={16} />
                                 </button>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <label className="text-xs text-slate-500">父分类:</label>
+                              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                                <label className="shrink-0 text-xs text-slate-500">父分类:</label>
                                 <select
                                   value={editParentId}
                                   onChange={(e) => setEditParentId(e.target.value)}
-                                  className="flex-1 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
+                                  className="w-full min-w-0 flex-1 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
                                   aria-label="选择父分类"
                                 >
                                   <option value="">顶级分类</option>
@@ -390,14 +390,14 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                   ))}
                                 </select>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <Lock size={14} className="text-slate-400" />
+                              <div className="flex min-w-0 items-center gap-2">
+                                <Lock size={14} className="shrink-0 text-slate-400" />
                                 <input
                                   type="password"
                                   value={editPassword}
                                   onChange={(e) => setEditPassword(e.target.value)}
                                   disabled={editClearPassword}
-                                  className="flex-1 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none disabled:opacity-50"
+                                  className="min-w-0 flex-1 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none disabled:opacity-50"
                                   placeholder="密码（可选）"
                                 />
                               </div>
@@ -412,64 +412,66 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                   移除密码（保存后该分类不再加密）
                                 </label>
                               )}
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs text-slate-500">排序权重:</span>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="shrink-0 text-xs text-slate-500">排序:</span>
                                 <input
                                   type="number"
                                   value={editWeight}
                                   onChange={(e) => setEditWeight(Number(e.target.value))}
-                                  className="w-20 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
+                                  className="w-20 shrink-0 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
                                   min={0}
                                 />
-                                <span className="text-xs text-slate-400">越小越靠前</span>
+                                <span className="order-last w-full text-xs text-slate-400 sm:order-none sm:w-auto">越小越靠前</span>
+                                <button
+                                  type="button"
+                                  onClick={saveEdit}
+                                  aria-label="完成当前分类编辑"
+                                  className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded border border-slate-200 bg-white p-1.5 text-green-500 shadow-sm transition-colors hover:bg-green-50 dark:border-slate-600 dark:bg-slate-800 dark:hover:bg-slate-600 sm:ml-2"
+                                >
+                                  <Check size={16} />
+                                </button>
                               </div>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-2">
+                            <div className="flex min-w-0 items-center gap-2">
                               {category.isSubcategory && (
-                                <div className="w-2 border-l-2 border-slate-300 dark:border-slate-600 ml-2"></div>
+                                <div className="w-2 shrink-0 border-l-2 border-slate-300 dark:border-slate-600 ml-2"></div>
                               )}
                               <Icon name={category.icon} size={16} />
-                              <span className="font-medium dark:text-slate-200 truncate">
+                              <span className="min-w-0 truncate font-medium dark:text-slate-200">
                                 {category.isSubcategory && <span className="text-slate-400 mr-1">└</span>}
                                 {category.name}
                                 {category.id === 'common' && (
                                   <span className="ml-2 text-xs text-slate-400">(默认分类，不可编辑)</span>
                                 )}
                               </span>
-                              <span className="text-xs text-slate-400 bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">
+                              <span className="shrink-0 text-xs text-slate-400 bg-slate-100 dark:bg-slate-700 px-1.5 py-0.5 rounded">
                                 w:{category.weight ?? 0}
                               </span>
-                              {category.password && <Lock size={12} className="text-slate-400" />}
+                              {category.password && <Lock size={12} className="shrink-0 text-slate-400" />}
                             </div>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1 self-start mt-1">
-                          {editingId === category.id ? (
-                            <button onClick={saveEdit} className="text-green-500 hover:bg-green-50 dark:hover:bg-slate-600 p-1.5 rounded bg-white dark:bg-slate-800 shadow-sm border border-slate-200 dark:border-slate-600">
-                              <Check size={16} />
-                            </button>
-                          ) : (
-                            <>
-                              {category.id !== 'common' && (
-                                <button onClick={() => handleStartEdit(category)} className="p-1.5 text-slate-400 hover:text-blue-500 hover:bg-slate-200 dark:hover:bg-slate-600 rounded">
-                                  <Edit2 size={14} />
-                                </button>
-                              )}
-                              {category.id !== 'common' && (
-                                <button onClick={() => handleDeleteClick(category)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-600 rounded">
-                                  <Trash2 size={14} />
-                                </button>
-                              )}
-                              {category.id === 'common' && (
-                                <div className="p-1.5 text-slate-300" title="常用推荐分类不能被删除">
-                                  <Lock size={14} />
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
+                        {editingId !== category.id && (
+                          <div className="mt-1 flex shrink-0 items-center gap-1 self-start">
+                            {category.id !== 'common' && (
+                              <button onClick={() => handleStartEdit(category)} className="p-1.5 text-slate-400 hover:text-blue-500 hover:bg-slate-200 dark:hover:bg-slate-600 rounded">
+                                <Edit2 size={14} />
+                              </button>
+                            )}
+                            {category.id !== 'common' && (
+                              <button onClick={() => handleDeleteClick(category)} className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-slate-200 dark:hover:bg-slate-600 rounded">
+                                <Trash2 size={14} />
+                              </button>
+                            )}
+                            {category.id === 'common' && (
+                              <div className="p-1.5 text-slate-300" title="常用推荐分类不能被删除">
+                                <Lock size={14} />
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                     {children.map(child => renderCategoryWithChildren(child, level + 1))}
@@ -484,25 +486,25 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
           <div className="p-4 border-t border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
             <label className="text-xs font-semibold text-slate-500 uppercase mb-2 block">添加新分类</label>
             <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
                 <Icon name={newCatIcon} size={16} />
                 <input
                   type="text"
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
                   placeholder="分类名称"
-                  className="flex-1 p-2 rounded-lg border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  className="min-w-0 flex-1 p-2 rounded-lg border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                 />
-                <button type="button" className="p-1 text-gray-500 hover:text-blue-600 transition-colors" onClick={() => openIconSelector('new')} title="选择图标">
+                <button type="button" className="shrink-0 p-1 text-gray-500 hover:text-blue-600 transition-colors" onClick={() => openIconSelector('new')} title="选择图标">
                   <Palette size={16} />
                 </button>
               </div>
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-slate-500">父分类:</label>
+              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                <label className="shrink-0 text-xs text-slate-500">父分类:</label>
                 <select
                   value={newCatParentId}
                   onChange={(e) => setNewCatParentId(e.target.value)}
-                  className="flex-1 p-2 rounded-lg border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  className="w-full min-w-0 flex-1 p-2 rounded-lg border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                   aria-label="选择父分类"
                 >
                   <option value="">顶级分类</option>
@@ -511,22 +513,23 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                   ))}
                 </select>
               </div>
-              <div className="flex gap-2">
-                <div className="flex-1 relative">
+              <div className="flex min-w-0 gap-2">
+                <div className="min-w-0 flex-1 relative">
                   <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={newCatPassword}
                     onChange={(e) => setNewCatPassword(e.target.value)}
                     placeholder="密码 (可选)"
-                    className="w-full pl-8 p-2 rounded-lg border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                    className="w-full min-w-0 pl-8 p-2 rounded-lg border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
                     onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
                   />
                 </div>
                 <button
                   onClick={handleAdd}
                   disabled={!newCatName.trim()}
-                  className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg transition-colors flex items-center"
+                  aria-label="添加分类"
+                  className="shrink-0 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-lg transition-colors flex items-center"
                 >
                   <Plus size={18} />
                 </button>
