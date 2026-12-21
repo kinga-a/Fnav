@@ -412,16 +412,16 @@ const CategoryManagerModal: React.FC<CategoryManagerModalProps> = ({
                                   移除密码（保存后该分类不再加密）
                                 </label>
                               )}
-                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <div className="flex flex-nowrap items-center gap-x-1.5 sm:gap-x-2">
                                 <span className="shrink-0 text-xs text-slate-500">排序:</span>
                                 <input
                                   type="number"
                                   value={editWeight}
                                   onChange={(e) => setEditWeight(Number(e.target.value))}
-                                  className="w-20 shrink-0 p-1.5 px-2 text-sm rounded border border-blue-500 dark:bg-slate-800 dark:text-white outline-none"
+                                  className="w-12 shrink-0 rounded border border-blue-500 p-1.5 px-1.5 text-sm outline-none dark:bg-slate-800 dark:text-white sm:w-20 sm:px-2"
                                   min={0}
                                 />
-                                <span className="order-last w-full text-xs text-slate-400 sm:order-none sm:w-auto">越小越靠前</span>
+                                <span className="min-w-0 whitespace-nowrap text-[11px] text-slate-400 sm:text-xs">越小越靠前</span>
                                 <button
                                   type="button"
                                   onClick={saveEdit}
