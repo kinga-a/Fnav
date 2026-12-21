@@ -3,6 +3,7 @@
 // 简洁注释以遵循用户全局规则
 
 import { getCorsHeaders, jsonResponse, getKV } from './_kvAdapter.js';
+import { validateIconKey } from './_iconKey.js';
 
 // 外部 Favicon 抓取源（Google API 设置为默认/最高优先级）
 const UPSTREAM_PROVIDERS = [
@@ -104,7 +105,8 @@ export async function onRequest(context) {
   if (domain && (!/^[a-z0-9.-]{1,253}$/i.test(domain) || domain.includes('..') || domain.startsWith('.') || domain.endsWith('.'))) {
     return jsonResponse({ error: 'Invalid domain' }, 400, corsHeaders);
   }
-  if (key && (!/^[a-zA-Z0-9_.\/-]{1,200}$/.test(key) || key.split('/').includes('..'))) {
+  const safeKey = key ? validateIconKey(key) : null;
+  if (key && !safeKey) {
     return jsonResponse({ error: 'Invalid key' }, 400, corsHeaders);
   }
 
@@ -131,7 +133,7 @@ export async function onRequest(context) {
   }
 
   const isCloudflareR2 = (env.CLOUDNAV_R2 && typeof env.CLOUDNAV_R2.get === 'function') || env.UPLOAD_PLATFORM === 'cloudflare';
-  const storageKey = key || `favicon:${domain}`;
+  const storageKey = safeKey || `favicon:${domain}`;
   // Docker 文件存储的 key 统一规范化为 favicon: 前缀（与 upload/migrate-icons/storage 一致）
   const fsKey = storageKey.startsWith('favicon:') ? storageKey : `favicon:${storageKey}`;
 
@@ -176,7 +178,7 @@ export async function onRequest(context) {
   }
 
   // 如果请求的是自定义文件 key，但在存储中未找到，直接返回 404
-  if (key) {
+  if (safeKey) {
     return new Response('File Not Found', { status: 404, headers: corsHeaders });
   }
 

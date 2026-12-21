@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { X, Save, Settings, Clock, LayoutGrid, MessageCircle, Cloud, BookOpen, Upload, CloudCog, LogOut, Loader2, Plus, Trash2, Search, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { X, Save, Settings, Clock, LayoutGrid, MessageCircle, Cloud, BookOpen, Upload, CloudCog, LogOut, Loader2, Plus, Trash2, Search, ShieldCheck, RefreshCw, FileInput } from 'lucide-react';
 import { AIConfig, AIProvider, PasswordExpiryConfig, TickerConfig, WeatherConfig, WeatherProvider, TickerSource, SearchConfig, IconConfig } from '../types';
 import { toast } from './Toast';
 import { SEARCH_ENGINES, DEFAULT_ICON_CONFIG } from '../src/constants';
 import { useDialogClose } from '../src/hooks/useDialogClose';
 import { useModalA11y } from '../src/hooks/useModalA11y';
+import { fetchWithRetry } from '../src/utils/httpRetry';
 
 interface SettingsData {
   ai: AIConfig;
@@ -62,10 +63,11 @@ interface SettingsModalProps {
 }
 
 const SettingsModal: React.FC<SettingsModalProps> = ({
-  isOpen, onClose, authToken, onSettingsLoaded, onBackupClick, supportsUpload = true
+  isOpen, onClose, authToken, onSettingsLoaded, onImportClick, onBackupClick, supportsUpload = true
 }) => {
   const [settings, setSettings] = useState<SettingsData>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [mastodonInput, setMastodonInput] = useState('');
@@ -173,60 +175,71 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const fetchSettings = async () => {
-      setLoading(true);
-      try {
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setLoadError(false);
+    try {
       // [安全] key=config 读取需认证：携带管理员 Token（VULN-01 后该接口已强制鉴权）
       const token = localStorage.getItem('cloudnav_auth_token') || authToken || '';
-      let res = await fetch('/api/storage?key=config', {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+      const res = await fetchWithRetry('/api/storage?key=config', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        retries: 2,
+        baseDelayMs: 800,
+        maxDelayMs: 4000,
+        timeoutMs: 15000,
       });
-        let data = res.ok ? await res.json() : null;
 
-        if (data?.value) {
-          const appConfig = JSON.parse(data.value);
-          
-          const aiConfig = appConfig.ai || DEFAULT_SETTINGS.ai;
-          if (!aiConfig.providers) {
-            aiConfig.providers = { ...DEFAULT_SETTINGS.ai.providers };
-            if (aiConfig.provider && aiConfig.providers[aiConfig.provider]) {
-              aiConfig.providers[aiConfig.provider] = {
-                apiKey: aiConfig.apiKey || '',
-                baseUrl: aiConfig.baseUrl || AI_MODELS[aiConfig.provider]?.defaultBaseUrl || '',
-                model: aiConfig.model || AI_MODELS[aiConfig.provider]?.defaultModel || '',
-              };
-            }
-          }
+      if (!res.ok) {
+        setLoadError(true);
+        return;
+      }
 
-          setSettings(prev => ({
-            ...prev,
-            ai: aiConfig,
-            passwordExpiry: appConfig.website?.passwordExpiry || prev.passwordExpiry,
-            singleDevice: appConfig.website?.singleDevice ?? prev.singleDevice,
-            ticker: appConfig.ticker || appConfig.mastodon || prev.ticker,
-            weather: appConfig.weather || prev.weather,
-            showPinnedWebsites: appConfig.ui?.showPinnedWebsites ?? prev.showPinnedWebsites,
-            defaultViewMode: appConfig.view?.defaultMode || appConfig.view?.mode || prev.defaultViewMode,
-            subcategoryLayout: appConfig.ui?.subcategoryLayout || prev.subcategoryLayout,
-            search: appConfig.search || prev.search,
-            icon: appConfig.icon || prev.icon || DEFAULT_ICON_CONFIG,
-          }));
-          
-          const ticker = appConfig.ticker || appConfig.mastodon;
-          if (ticker?.mastodonUsername && ticker?.mastodonInstance) {
-            setMastodonInput(`@${ticker.mastodonUsername}@${ticker.mastodonInstance}`);
+      const data = await res.json();
+      if (data?.value) {
+        const appConfig = JSON.parse(data.value);
+
+        const aiConfig = appConfig.ai || DEFAULT_SETTINGS.ai;
+        if (!aiConfig.providers) {
+          aiConfig.providers = { ...DEFAULT_SETTINGS.ai.providers };
+          if (aiConfig.provider && aiConfig.providers[aiConfig.provider]) {
+            aiConfig.providers[aiConfig.provider] = {
+              apiKey: aiConfig.apiKey || '',
+              baseUrl: aiConfig.baseUrl || AI_MODELS[aiConfig.provider]?.defaultBaseUrl || '',
+              model: aiConfig.model || AI_MODELS[aiConfig.provider]?.defaultModel || '',
+            };
           }
         }
-      } catch (e) {
-        console.error('Failed to load settings:', e);
-      } finally {
-        setLoading(false);
+
+        setSettings(prev => ({
+          ...prev,
+          ai: aiConfig,
+          passwordExpiry: appConfig.website?.passwordExpiry || prev.passwordExpiry,
+          singleDevice: appConfig.website?.singleDevice ?? prev.singleDevice,
+          ticker: appConfig.ticker || appConfig.mastodon || prev.ticker,
+          weather: appConfig.weather || prev.weather,
+          showPinnedWebsites: appConfig.ui?.showPinnedWebsites ?? prev.showPinnedWebsites,
+          defaultViewMode: appConfig.view?.defaultMode || appConfig.view?.mode || prev.defaultViewMode,
+          subcategoryLayout: appConfig.ui?.subcategoryLayout || prev.subcategoryLayout,
+          search: appConfig.search || prev.search,
+          icon: appConfig.icon || prev.icon || DEFAULT_ICON_CONFIG,
+        }));
+
+        const ticker = appConfig.ticker || appConfig.mastodon;
+        if (ticker?.mastodonUsername && ticker?.mastodonInstance) {
+          setMastodonInput(`@${ticker.mastodonUsername}@${ticker.mastodonInstance}`);
+        }
       }
-    };
-    fetchSettings();
-  }, [isOpen]);
+    } catch (e) {
+      console.error('Failed to load settings:', e);
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [authToken]);
+
+  useEffect(() => {
+    if (isOpen) void loadSettings();
+  }, [isOpen, loadSettings]);
 
   const handleSave = async () => {
     if (!authToken) { toast.error('请先登录'); return; }
@@ -258,10 +271,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
 
       const results = await Promise.all(
         Object.entries(sections).map(async ([key, config]) => {
-          const res = await fetch('/api/storage', {
+          const res = await fetchWithRetry('/api/storage', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authToken}` },
             body: JSON.stringify({ saveConfig: key, config }),
+            retries: 2,
+            baseDelayMs: 700,
+            maxDelayMs: 3500,
+            timeoutMs: 15000,
+            retryNonIdempotent: true,
           });
           return { key, ok: res.ok, error: res.ok ? null : ((await res.json().catch(() => ({}))).error || res.statusText) };
         })
@@ -372,6 +390,17 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-center">
               <Loader2 className="animate-spin w-8 h-8 text-blue-500" />
               <span className="ml-3 text-slate-500">加载设置中...</span>
+            </div>
+          ) : loadError ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+              <CloudCog className="h-9 w-9 text-slate-300" />
+              <div className="text-sm text-slate-500">设置加载失败，可能是云端函数暂时不可用</div>
+              <button
+                onClick={() => void loadSettings()}
+                className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                <RefreshCw className="h-4 w-4" /> 重新加载
+              </button>
             </div>
           ) : (
             <>
@@ -912,6 +941,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({
                     <CloudCog size={16} /> 网站内容管理
                   </h4>
                   <div className="grid grid-cols-2 gap-3">
+                    <button onClick={onImportClick} className="flex flex-col items-center justify-center gap-2 p-3 text-sm text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-700 hover:bg-slate-50 dark:hover:bg-slate-600 rounded-lg border border-slate-200 dark:border-slate-600 transition-all">
+                      <FileInput size={18} /><span>导入书签</span>
+                    </button>
                     <button onClick={onBackupClick} className="flex flex-col items-center justify-center gap-2 p-3 text-sm text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-700 hover:bg-slate-50 dark:hover:bg-slate-600 rounded-lg border border-slate-200 dark:border-slate-600 transition-all">
                       <CloudCog size={18} /><span>备份恢复</span>
                     </button>

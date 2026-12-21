@@ -3,10 +3,21 @@ import { Check, X, AlertTriangle, Info } from 'lucide-react';
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  duration?: number;
+  action?: ToastAction;
+}
+
 interface ToastProps {
   message: string;
   type?: ToastType;
   duration?: number;
+  action?: ToastAction | undefined;
   onClose?: () => void;
 }
 
@@ -15,9 +26,10 @@ interface ToastItem {
   message: string;
   type: ToastType;
   duration: number;
+  action?: ToastAction | undefined;
 }
 
-const Toast: React.FC<ToastProps> = ({ message, type = 'info', duration = 2000, onClose }) => {
+const Toast: React.FC<ToastProps> = ({ message, type = 'info', duration = 2000, action, onClose }) => {
   const [isExiting, setIsExiting] = useState(false);
 
   useEffect(() => {
@@ -75,26 +87,38 @@ const Toast: React.FC<ToastProps> = ({ message, type = 'info', duration = 2000, 
   return (
     <div
       role="status"
-      aria-live="polite"
+      aria-live={type === 'error' ? 'assertive' : 'polite'}
       className={`
-        toast-item relative flex items-center gap-3 pl-3 pr-9 py-3 rounded-2xl border
-        bg-white/70 dark:bg-slate-800/70 backdrop-blur-2xl backdrop-saturate-150
-        border-slate-200/70 dark:border-slate-700/50
-        shadow-lg ${config.shadow}
-        max-w-sm
+        toast-item pointer-events-auto relative flex w-full items-start gap-3 rounded-2xl border
+        bg-white/95 px-3.5 py-3 pr-10 backdrop-blur-2xl backdrop-saturate-150
+        border-slate-200/80 dark:bg-slate-800/95 dark:border-slate-700/70
+        shadow-xl shadow-slate-900/10 ${config.shadow}
         ${isExiting ? 'toast-exit' : ''}
       `}
     >
-      <div className={`flex-shrink-0 w-8 h-8 rounded-full ${config.iconBg} flex items-center justify-center shadow-sm`}>
+      <div className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full ${config.iconBg} shadow-sm`}>
         {config.icon}
       </div>
-      <div className="flex-1 text-sm font-medium text-slate-700 dark:text-slate-200 leading-snug">
-        {message}
+      <div className="min-w-0 flex-1">
+        <div className="break-words text-[13px] font-medium leading-snug text-slate-700 dark:text-slate-200 sm:text-sm">
+          {message}
+        </div>
+        {action && (
+          <button
+            onClick={() => {
+              action.onClick();
+              handleClose();
+            }}
+            className="mt-2 rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+          >
+            {action.label}
+          </button>
+        )}
       </div>
       <button
         onClick={handleClose}
-        className="absolute top-1.5 right-1.5 p-1 rounded-lg text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700/50 transition-colors"
-        aria-label="关闭"
+        className="absolute right-1.5 top-1.5 rounded-lg p-1 text-slate-300 transition-colors hover:bg-slate-100 hover:text-slate-500 dark:text-slate-600 dark:hover:bg-slate-700/50 dark:hover:text-slate-400"
+        aria-label="关闭通知"
       >
         <X size={14} />
       </button>
@@ -112,14 +136,15 @@ const Toast: React.FC<ToastProps> = ({ message, type = 'info', duration = 2000, 
 
 export const ToastContainer: React.FC<{ toasts: ToastItem[]; onRemove: (id: string) => void }> = ({ toasts, onRemove }) => {
   return (
-    <div className="fixed top-6 left-4 z-[9999] flex flex-col items-start gap-2.5 pointer-events-none">
-      <div className="flex flex-col items-start gap-2.5 pointer-events-auto">
+    <div className="pointer-events-none fixed inset-x-0 top-[max(env(safe-area-inset-top),0.75rem)] z-[9999] flex justify-center px-3">
+      <div className="flex w-full max-w-[24rem] flex-col items-stretch gap-2">
         {toasts.map((toast) => (
           <Toast
             key={toast.id}
             message={toast.message}
             type={toast.type}
             duration={toast.duration}
+            action={toast.action}
             onClose={() => onRemove(toast.id)}
           />
         ))}
@@ -153,10 +178,25 @@ class ToastManager {
     this.listeners.forEach(listener => listener(this.toasts));
   }
 
-  add(message: string, type: ToastType = 'info', duration: number = 2000): string {
+  add(
+    message: string,
+    type: ToastType = 'info',
+    durationOrOptions: number | ToastOptions = 2000,
+    action?: ToastAction,
+  ): string {
+    const options = typeof durationOrOptions === 'number'
+      ? { duration: durationOrOptions, action }
+      : durationOrOptions;
     const id = Date.now().toString() + Math.random().toString(36);
-    const toast: ToastItem = { id, message, type, duration };
+    const toast: ToastItem = {
+      id,
+      message,
+      type,
+      duration: options.duration ?? 2000,
+      action: options.action,
+    };
     this.toasts.push(toast);
+    if (this.toasts.length > 3) this.toasts = this.toasts.slice(-3);
     this.notify();
     return id;
   }
@@ -166,20 +206,20 @@ class ToastManager {
     this.notify();
   }
 
-  success(message: string, duration?: number) {
-    return this.add(message, 'success', duration);
+  success(message: string, options?: number | ToastOptions) {
+    return this.add(message, 'success', options);
   }
 
-  error(message: string, duration?: number) {
-    return this.add(message, 'error', duration);
+  error(message: string, options?: number | ToastOptions) {
+    return this.add(message, 'error', options);
   }
 
-  warning(message: string, duration?: number) {
-    return this.add(message, 'warning', duration);
+  warning(message: string, options?: number | ToastOptions) {
+    return this.add(message, 'warning', options);
   }
 
-  info(message: string, duration?: number) {
-    return this.add(message, 'info', duration);
+  info(message: string, options?: number | ToastOptions) {
+    return this.add(message, 'info', options);
   }
 }
 
@@ -201,17 +241,17 @@ export const useToast = () => {
     ToastManager.getInstance().remove(id);
   }, []);
 
-  const showToast = React.useCallback((message: string, type: ToastType, duration?: number) => {
-    return ToastManager.getInstance().add(message, type, duration);
+  const showToast = React.useCallback((message: string, type: ToastType, options?: number | ToastOptions) => {
+    return ToastManager.getInstance().add(message, type, options);
   }, []);
 
   return {
     toasts,
     removeToast,
-    success: (message: string, duration?: number) => showToast(message, 'success', duration),
-    error: (message: string, duration?: number) => showToast(message, 'error', duration),
-    warning: (message: string, duration?: number) => showToast(message, 'warning', duration),
-    info: (message: string, duration?: number) => showToast(message, 'info', duration),
+    success: (message: string, options?: number | ToastOptions) => showToast(message, 'success', options),
+    error: (message: string, options?: number | ToastOptions) => showToast(message, 'error', options),
+    warning: (message: string, options?: number | ToastOptions) => showToast(message, 'warning', options),
+    info: (message: string, options?: number | ToastOptions) => showToast(message, 'info', options),
   };
 };
 

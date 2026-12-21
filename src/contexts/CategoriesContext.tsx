@@ -3,6 +3,7 @@ import { Category, LinkItem } from '../../types';
 import { STORAGE_KEYS, API_ENDPOINTS } from '../constants';
 import { useAuthContext } from './AuthContext';
 import { toast } from '../../components/Toast';
+import { fetchWithRetry } from '../utils/httpRetry';
 
 // --- Types ---
 interface CategoriesState {
@@ -87,7 +88,7 @@ export function CategoriesProvider({ children }: { children: React.ReactNode }) 
     expandedCategories: new Set<string>(),
   });
 
-  const { authToken } = useAuthContext();
+  const { authToken, logout } = useAuthContext();
 
   const initCategories = useCallback((categories: Category[]) => {
     dispatch({ type: 'SET_CATEGORIES', payload: categories });
@@ -119,18 +120,53 @@ export function CategoriesProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const persist = useCallback((categories: Category[], links: LinkItem[]) => {
-    localStorage.setItem(STORAGE_KEYS.LOCAL_STORAGE_KEY, JSON.stringify({ links, categories }));
-    if (authToken) {
-      fetch(API_ENDPOINTS.STORAGE, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${authToken}`,
-        },
-        body: JSON.stringify({ links, categories }),
-      }).catch(e => console.error('Sync categories failed:', e));
-    }
-  }, [authToken]);
+    const snapshot = { links, categories };
+    localStorage.setItem(STORAGE_KEYS.LOCAL_STORAGE_KEY, JSON.stringify(snapshot));
+    if (!authToken) return;
+
+    void (async () => {
+      try {
+        const res = await fetchWithRetry(API_ENDPOINTS.STORAGE, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`,
+          },
+          body: JSON.stringify(snapshot),
+          retries: 2,
+          baseDelayMs: 800,
+          maxDelayMs: 4000,
+          timeoutMs: 15000,
+          retryNonIdempotent: true,
+        });
+
+        if (res.status === 401) {
+          logout();
+          toast.error('登录已失效，请重新登录');
+          return;
+        }
+
+        if (!res.ok) {
+          toast.error('分类同步失败，可稍后重试', {
+            duration: 0,
+            action: {
+              label: '重试',
+              onClick: () => persist(categories, links),
+            },
+          });
+        }
+      } catch (error) {
+        console.error('Sync categories failed:', error);
+        toast.error('分类同步网络异常，可重试', {
+          duration: 0,
+          action: {
+            label: '重试',
+            onClick: () => persist(categories, links),
+          },
+        });
+      }
+    })();
+  }, [authToken, logout]);
 
   const setCategoriesAndSync = useCallback((categories: Category[], links: LinkItem[]) => {
     dispatch({ type: 'SET_CATEGORIES', payload: categories });

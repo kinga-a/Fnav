@@ -3,6 +3,7 @@
 // 简洁注释以遵循用户全局规则
 
 import { getKV, getCorsHeaders, verifyAuth, jsonResponse, getAuthToken, validateExternalUrlAsync, safeFetchWithRedirects } from './_kvAdapter.js';
+import { sanitizeIconCategoryName, validateIconKey } from './_iconKey.js';
 
 const MAX_FETCH_BYTES = 2 * 1024 * 1024; // 外部抓取上限 2MB
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 上传文件上限 2MB
@@ -70,6 +71,9 @@ export async function onRequest(context) {
     if (!key) {
       return jsonResponse({ error: 'Key parameter required' }, 400, corsHeaders);
     }
+    if (!validateIconKey(key)) {
+      return jsonResponse({ error: 'Invalid key' }, 400, corsHeaders);
+    }
 
     try {
       const isCloudflareR2 = platform === 'cloudflare' || (platform !== 'edgeone' && ((env.CLOUDNAV_R2 && typeof env.CLOUDNAV_R2.delete === 'function') || env.UPLOAD_PLATFORM === 'cloudflare'));
@@ -118,14 +122,8 @@ export async function onRequest(context) {
       return jsonResponse({ error: 'No file or url provided' }, 400, corsHeaders);
     }
 
-    // 获取分类名并净化
-    let categoryName = formData.get('categoryName') || 'common';
-    categoryName = String(categoryName)
-      .replace(/[\\/:*?"<>|]/g, '_')
-      .trim();
-    if (!categoryName) {
-      categoryName = 'common';
-    }
+    // 获取分类名并净化；保留中文、空格等 Unicode 字符
+    const categoryName = sanitizeIconCategoryName(formData.get('categoryName'));
 
     if (fetchUrl) {
       // [安全] VULN-12：仅允许 HTTPS 公网地址，拦截私有/保留 IP 段，限制响应大小
@@ -209,6 +207,9 @@ export async function onRequest(context) {
     // 生成唯一 Key 并按分类存放
     const randomId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).substring(2, 10);
     const key = `${categoryName}/${randomId}.${ext}`;
+    if (!validateIconKey(key)) {
+      return jsonResponse({ error: 'Invalid icon key' }, 400, corsHeaders);
+    }
 
     // 2. 检测并上传到目标平台
     const platform = formData.get('platform');

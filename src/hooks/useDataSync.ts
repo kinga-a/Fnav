@@ -5,6 +5,7 @@ import { useLinksContext } from '../contexts/LinksContext';
 import { useCategoriesContext } from '../contexts/CategoriesContext';
 import { useConfigContext } from '../contexts/ConfigContext';
 import { useAuthContext } from '../contexts/AuthContext';
+import { fetchWithRetry } from '../utils/httpRetry';
 
 /**
  * 数据同步 Hook：管理 localStorage ↔ KV 的加载和同步
@@ -62,7 +63,13 @@ export function useDataSync() {
         }
       } catch {}
       // [安全] 不再把客户端 unlocked 列表直接交给服务端，改由服务端校验签名令牌
-      const res = await fetch(`${API_ENDPOINTS.STORAGE}?${params.toString()}`, { headers });
+      const res = await fetchWithRetry(`${API_ENDPOINTS.STORAGE}?${params.toString()}`, {
+        headers,
+        retries: 2,
+        baseDelayMs: 700,
+        maxDelayMs: 3000,
+        timeoutMs: 15000,
+      });
       if (!res.ok) return null;
       const data = await res.json();
       if (data.links?.length > 0 || data.categories?.length > 0) {
@@ -81,7 +88,13 @@ export function useDataSync() {
       // 使用批量接口一次性获取所有配置（登录态带 token，否则敏感段 ai 被后端剔除）
       const headers: Record<string, string> = {};
       if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
-      const res = await fetch(`${API_ENDPOINTS.STORAGE}?getConfig=ai,website,mastodon,weather,search,icon`, { headers });
+      const res = await fetchWithRetry(`${API_ENDPOINTS.STORAGE}?getConfig=ai,website,mastodon,weather,search,icon`, {
+        headers,
+        retries: 2,
+        baseDelayMs: 700,
+        maxDelayMs: 3000,
+        timeoutMs: 15000,
+      });
       if (!res.ok) return;
 
       const data = await res.json();

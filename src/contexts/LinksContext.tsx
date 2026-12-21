@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useReducer, useCallback, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useMemo, useRef, useEffect } from 'react';
 import { LinkItem, Category } from '../../types';
 import { STORAGE_KEYS, API_ENDPOINTS } from '../constants';
 import { useAuthContext } from './AuthContext';
 import { toast } from '../../components/Toast';
+import { fetchWithRetry } from '../utils/httpRetry';
 
 // --- Types ---
 interface LinksState {
@@ -62,9 +63,10 @@ export function LinksProvider({ children }: { children: React.ReactNode }) {
 
   const { authToken, logout } = useAuthContext();
 
-  // 防抖定时器 ref
+  // 防抖定时器与最近一次待同步快照
   const syncTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSyncRef = useRef<{ links: LinkItem[]; categories: Category[] } | null>(null);
+  const syncGenerationRef = useRef(0);
 
   const initLinks = useCallback((links: LinkItem[]) => {
     dispatch({ type: 'SET_LINKS', payload: links });
@@ -99,67 +101,116 @@ export function LinksProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'SET_LINKS', payload: links });
   }, []);
 
-  // 防抖同步到云端：500ms 内多次修改只发一次请求
-  const setLinksAndSync = useCallback((links: LinkItem[], categories: Category[]) => {
-    // 过滤掉无效链接（没有 id 的）
-    const validLinks = links.filter(l => l.id && l.id.trim() !== '');
+  const flushSync = useCallback(async () => {
+    const pending = pendingSyncRef.current;
+    if (!pending || !authToken) return;
 
-    dispatch({ type: 'SET_LINKS', payload: validLinks });
-    localStorage.setItem(STORAGE_KEYS.LOCAL_STORAGE_KEY, JSON.stringify({ links: validLinks, categories }));
-
-    if (!authToken) return;
-
-    // 保存待同步数据
-    pendingSyncRef.current = { links: validLinks, categories };
-
-    // 清除旧的定时器
-    if (syncTimeoutRef.current) {
-      clearTimeout(syncTimeoutRef.current);
-    }
-
+    const generation = syncGenerationRef.current;
     dispatch({ type: 'SET_SYNC_STATUS', payload: 'saving' });
 
-    // 500ms 防抖后执行同步
-    syncTimeoutRef.current = setTimeout(() => {
-      const pending = pendingSyncRef.current;
-      if (!pending) return;
+    const retryLatest = () => {
+      void flushSync();
+    };
 
-      fetch(API_ENDPOINTS.STORAGE, {
+    try {
+      const res = await fetchWithRetry(API_ENDPOINTS.STORAGE, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${authToken}`,
         },
         body: JSON.stringify(pending),
-      })
-      .then(async (res) => {
-        if (res.status === 401) {
-          // Token 已失效（被其他设备登录顶掉/过期）→ 自动登出，回到访客模式
-          dispatch({ type: 'SET_SYNC_STATUS', payload: 'idle' });
-          logout();
-          toast.error('登录已在其他设备生效，本设备已退出登录');
-          return;
-        }
-        if (!res.ok) {
-          dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
-          toast.error('同步失败，请检查网络');
-          return;
-        }
-        // 同步成功不弹提示，避免与操作提示（创建/更新成功等）叠加造成多连弹
-        dispatch({ type: 'SET_SYNC_STATUS', payload: 'saved' });
-        setTimeout(() => {
-          dispatch({ type: 'SET_SYNC_STATUS', payload: 'idle' });
-        }, 2000);
-      })
-      .catch(e => {
-        console.error('Sync links failed:', e);
-        dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
-        toast.error('同步失败，请检查网络');
+        retries: 3,
+        baseDelayMs: 800,
+        maxDelayMs: 5000,
+        timeoutMs: 15000,
+        retryNonIdempotent: true,
       });
 
+      // 期间已有更新的快照进入队列，本次结果不能覆盖最新状态
+      if (generation !== syncGenerationRef.current) return;
+
+      if (res.status === 401) {
+        pendingSyncRef.current = null;
+        dispatch({ type: 'SET_SYNC_STATUS', payload: 'idle' });
+        logout();
+        toast.error('登录已在其他设备生效，本设备已退出登录');
+        return;
+      }
+
+      if (!res.ok) {
+        dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
+        const retryable = [408, 425, 429, 500, 502, 503, 504].includes(res.status);
+        toast.error(
+          retryable
+            ? '云端暂时不可用，本次修改尚未确认保存，可重试同步'
+            : '同步被服务器拒绝，请重试；若刷新后数据回退，请检查云端存储状态',
+          {
+            duration: 0,
+            action: { label: '重试', onClick: retryLatest },
+          },
+        );
+        return;
+      }
+
       pendingSyncRef.current = null;
-    }, 500);
+      dispatch({ type: 'SET_SYNC_STATUS', payload: 'saved' });
+      setTimeout(() => {
+        if (generation === syncGenerationRef.current) {
+          dispatch({ type: 'SET_SYNC_STATUS', payload: 'idle' });
+        }
+      }, 2000);
+    } catch (error) {
+      if (generation !== syncGenerationRef.current) return;
+      console.error('Sync links failed:', error);
+      dispatch({ type: 'SET_SYNC_STATUS', payload: 'error' });
+      toast.error('网络超时或连接失败，修改仍保留在本机，可重试同步', {
+        duration: 0,
+        action: { label: '重试', onClick: retryLatest },
+      });
+    }
   }, [authToken, logout]);
+
+  // 网络恢复后自动尝试发送仍保留的快照
+  useEffect(() => {
+    const handleOnline = () => {
+      if (pendingSyncRef.current && authToken) void flushSync();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [authToken, flushSync]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (pendingSyncRef.current) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
+  // 防抖同步到云端：500ms 内多次修改只发最后一次全量快照
+  const setLinksAndSync = useCallback((links: LinkItem[], categories: Category[]) => {
+    const validLinks = links.filter(l => l.id && l.id.trim() !== '');
+    const snapshot = { links: validLinks, categories };
+
+    dispatch({ type: 'SET_LINKS', payload: validLinks });
+    localStorage.setItem(STORAGE_KEYS.LOCAL_STORAGE_KEY, JSON.stringify(snapshot));
+
+    if (!authToken) return;
+
+    pendingSyncRef.current = snapshot;
+    syncGenerationRef.current += 1;
+
+    if (syncTimeoutRef.current) clearTimeout(syncTimeoutRef.current);
+    dispatch({ type: 'SET_SYNC_STATUS', payload: 'saving' });
+
+    syncTimeoutRef.current = setTimeout(() => {
+      void flushSync();
+    }, 500);
+  }, [authToken, flushSync]);
 
   // 过滤私人书签：未登录时隐藏
   const visibleLinks = useMemo(() => {
