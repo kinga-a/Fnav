@@ -31,7 +31,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:rust": "cd rust-web && trunk build --release",
+    "build:rust": "(cd rust-web && trunk build --release) && node scripts/prepare-rust-dist.mjs",
     "build:edgeone:rust": "node scripts/build-rust-edgeone.mjs",
     "preview": "vite preview",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",

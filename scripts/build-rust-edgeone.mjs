@@ -44,5 +44,6 @@ if (!files.some((file) => file.endsWith('.wasm'))) {
 }
 
 console.log('[rust-build] Using committed Rust/WASM artifacts from dist-rust.');
+run('node scripts/prepare-rust-dist.mjs');
 run('node scripts/prepare-edgeone.mjs');
 console.log('[rust-build] EdgeOne output is ready.');

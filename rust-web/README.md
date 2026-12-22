@@ -31,7 +31,7 @@ trunk build --release
 node scripts/build-rust-edgeone.mjs
 ```
 
-EdgeOne 云端构建不再安装 Rust/Trunk，而是校验并使用仓库中已提交的 `dist-rust/` 产物，然后复制 EdgeOne Functions。修改 Rust 代码后，需要在本地重新执行生产构建，并把更新后的 `dist-rust/` 文件一起提交：
+EdgeOne 云端构建不再安装 Rust/Trunk，而是校验并使用仓库中已提交的 `dist-rust/` 产物，然后复制 EdgeOne Functions。`build:rust` 还会把 Trunk 生成的内联 module bootstrap 抽成同源哈希文件，以兼容严格 CSP。修改 Rust 代码后，需要在本地重新执行生产构建，并把更新后的 `dist-rust/` 文件一起提交：
 
 ```bash
 pnpm run build:rust

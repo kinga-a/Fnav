@@ -7,24 +7,7 @@
     <title>F-Nav</title>
     <link rel="stylesheet" href="/styles-93e74e4ed04dfcca.css" integrity="sha384-C8HVmEWX3qNp5ygNW+qM281Gm3uZxQaHifC/Qj81X27UAwB8m1vQQZgkeDS/4BDR"/>
 
-<script type="module">
-import init, * as bindings from '/fnav-rust-web-8a2304f2e38d1de7.js';
-
-window.wasmBindings = bindings;
-
-let wasm;
-try {
-
-    wasm = await init({ module_or_path: '/fnav-rust-web-b1e0ea99af2bb633_bg.wasm' });
-} catch (error) {
-    dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
-    throw error;
-}
-
-
-dispatchEvent(new CustomEvent("TrunkApplicationStarted", {detail: {wasm}}));
-
-</script>
+<script type="module" src="/bootstrap-e9f715a3cb12f522.js"></script>
   <link rel="modulepreload" href="/fnav-rust-web-8a2304f2e38d1de7.js" crossorigin="anonymous" integrity="sha384-ywanX+nzQEh7A6IIK51sInWCnQU6OUjZI09GnOHoaNj15vj1m2jJnitGveXLlms8"><link rel="preload" href="/fnav-rust-web-b1e0ea99af2bb633_bg.wasm" crossorigin="anonymous" integrity="sha384-E/KWc2i/2IWs8iVXC6mZu8MiFNGSBbtnFJKKRExUT9l7h3h0RsQKCnAr3NQjQiGl" as="fetch" type="application/wasm"></head>
   <body></body>
 </html>
