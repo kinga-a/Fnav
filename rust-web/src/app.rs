@@ -1,11 +1,42 @@
 use std::collections::{HashMap, HashSet};
 
 use leptos::prelude::*;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::window;
 
 use crate::api::{self, SaveError};
 use crate::types::{CacheData, Category, LinkItem};
+
+const CARD_VIEW_KEY: &str = "fnav_card_view";
+const THEME_KEY: &str = "fnav_theme";
+
+fn initial_card_view() -> String {
+    api::local_storage()
+        .and_then(|storage| storage.get_item(CARD_VIEW_KEY).ok().flatten())
+        .filter(|mode| mode == "compact" || mode == "detailed")
+        .unwrap_or_else(|| "detailed".to_string())
+}
+
+fn initial_theme() -> String {
+    api::local_storage()
+        .and_then(|storage| storage.get_item(THEME_KEY).ok().flatten())
+        .filter(|theme| theme == "light" || theme == "dark")
+        .unwrap_or_else(|| "light".to_string())
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CardMenuPosition {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Debug, Clone)]
+struct CardMenuState {
+    link_id: String,
+    position: CardMenuPosition,
+}
 
 #[derive(Debug, Clone)]
 struct LinkFormInput {
@@ -20,8 +51,9 @@ struct LinkFormInput {
 #[component]
 fn LinkCard(
     link: LinkItem,
-    on_edit: Callback<String>,
-    on_delete: Callback<String>,
+    view_mode: RwSignal<String>,
+    auth_token: RwSignal<Option<String>>,
+    on_context: Callback<(String, i32, i32)>,
 ) -> impl IntoView {
     let icon = link
         .icon
@@ -41,41 +73,91 @@ fn LinkCard(
         .trim_start_matches("http://")
         .trim_end_matches('/')
         .to_string();
-    let delete_id = link.id.clone();
-    let edit_id = link.id.clone();
+    let context_id = link.id.clone();
+    let touch_id = link.id.clone();
+    let press_timer = StoredValue::new(None::<i32>);
+    let press_start = StoredValue::new((0_i32, 0_i32));
+    let long_pressed = StoredValue::new(false);
+
+    let clear_press_timer = move || {
+        if let Some(Some(timer_id)) = press_timer.try_get_value() {
+            if let Some(window) = window() {
+                window.clear_timeout_with_handle(timer_id);
+            }
+        }
+        press_timer.set_value(None);
+    };
 
     view! {
-        <div class="link-card">
-            <div class="card-actions">
-                <button
-                    type="button"
-                    class="icon-btn edit-btn"
-                    title="编辑书签"
-                    aria-label="编辑书签"
-                    on:click=move |_| on_edit.run(edit_id.clone())
-                >
-                    "✎"
-                </button>
-                <button
-                    type="button"
-                    class="icon-btn delete-btn"
-                    title="删除书签"
-                    aria-label="删除书签"
-                    on:click=move |_| {
-                        let confirmed = window()
-                            .and_then(|w| {
-                                w.confirm_with_message("确定删除这个书签吗？").ok()
-                            })
-                            .unwrap_or(false);
-                        if confirmed {
-                            on_delete.run(delete_id.clone());
-                        }
+        <div
+            class=move || {
+                if view_mode.get() == "compact" {
+                    "link-card compact"
+                } else {
+                    "link-card detailed"
+                }
+            }
+            on:contextmenu=move |event| {
+                if auth_token.get_untracked().is_none() {
+                    return;
+                }
+                event.prevent_default();
+                on_context.run((context_id.clone(), event.client_x(), event.client_y()));
+            }
+            on:pointerdown=move |event| {
+                if auth_token.get_untracked().is_none() || event.pointer_type() != "touch" {
+                    return;
+                }
+                let x = event.client_x();
+                let y = event.client_y();
+                let id = touch_id.clone();
+                press_start.set_value((x, y));
+                long_pressed.set_value(false);
+                clear_press_timer();
+
+                let callback = Closure::once(move || {
+                    long_pressed.set_value(true);
+                    on_context.run((id, x, y));
+                });
+                if let Some(window) = window() {
+                    if let Ok(timer_id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
+                        callback.as_ref().unchecked_ref(),
+                        550,
+                    ) {
+                        press_timer.set_value(Some(timer_id));
                     }
-                >
-                    "×"
-                </button>
-            </div>
-            <a class="link-main" href=link.url target="_blank" rel="noreferrer noopener">
+                }
+                callback.forget();
+            }
+            on:pointerup=move |_| clear_press_timer()
+            on:pointercancel=move |_| clear_press_timer()
+            on:pointermove=move |event| {
+                if event.pointer_type() != "touch" {
+                    return;
+                }
+                if press_timer.try_get_value().flatten().is_some() {
+                    let (start_x, start_y) = press_start.get_value();
+                    let delta_x = (event.client_x() - start_x).abs();
+                    let delta_y = (event.client_y() - start_y).abs();
+                    if delta_x > 10 || delta_y > 10 {
+                        clear_press_timer();
+                    }
+                }
+            }
+        >
+            <a
+                class="link-main"
+                href=link.url
+                target="_blank"
+                rel="noreferrer noopener"
+                on:click=move |event| {
+                    if long_pressed.get_value() {
+                        event.prevent_default();
+                        event.stop_propagation();
+                        long_pressed.set_value(false);
+                    }
+                }
+            >
                 <div class="link-icon">
                     {match icon {
                         Some(src) => view! { <img src=src alt="" loading="lazy" /> }.into_any(),
@@ -298,22 +380,53 @@ fn CategoryNav(
     active: RwSignal<String>,
     count: usize,
     locked: bool,
+    child: bool,
+    has_children: bool,
+    collapsed: Signal<bool>,
     on_select: Callback<String>,
+    on_toggle: Callback<String>,
 ) -> impl IntoView {
     let id = category.id.clone();
     let label = category.name.clone();
     let button_id = id.clone();
+    let toggle_id = id.clone();
 
     view! {
-        <button
-            type="button"
-            class=move || if active.get() == id { "nav-item active" } else { "nav-item" }
-            on:click=move |_| on_select.run(button_id.clone())
-        >
-            {locked.then(|| view! { <span class="nav-lock">"🔒"</span> })}
-            <span class="nav-label">{label}</span>
-            <span class="nav-count">{count}</span>
-        </button>
+        <div class=move || if child { "nav-row is-child-row" } else { "nav-row" }>
+            <button
+                type="button"
+                class=move || {
+                    let mut classes = vec!["nav-item"];
+                    if active.get() == id {
+                        classes.push("active");
+                    }
+                    if child {
+                        classes.push("is-child");
+                    }
+                    classes.join(" ")
+                }
+                on:click=move |_| on_select.run(button_id.clone())
+            >
+                {locked.then(|| view! { <span class="nav-lock">"🔒"</span> })}
+                <span class="nav-label">{label}</span>
+                <span class="nav-count">{count}</span>
+            </button>
+            {has_children.then(|| view! {
+                <button
+                    type="button"
+                    class="nav-toggle"
+                    title=move || if collapsed.get() { "展开子分类" } else { "收起子分类" }
+                    aria-label=move || if collapsed.get() { "展开子分类" } else { "收起子分类" }
+                    aria-expanded=move || (!collapsed.get()).to_string()
+                    on:click=move |event| {
+                        event.stop_propagation();
+                        on_toggle.run(toggle_id.clone());
+                    }
+                >
+                    {move || if collapsed.get() { "▸" } else { "▾" }}
+                </button>
+            })}
+        </div>
     }
 }
 
@@ -339,6 +452,64 @@ fn descendant_ids(category_id: &str, categories: &[Category]) -> HashSet<String>
         }
     }
     ids
+}
+
+fn category_weight(category: &Category) -> i64 {
+    category.weight.unwrap_or(0)
+}
+
+fn order_categories(categories: &[Category]) -> Vec<Category> {
+    let mut ordered = Vec::with_capacity(categories.len());
+    let mut visited = HashSet::new();
+
+    let append_children = |parent_id: Option<&str>, ordered: &mut Vec<Category>, visited: &mut HashSet<String>| {
+        let mut children = categories
+            .iter()
+            .filter(|category| {
+                if visited.contains(&category.id) {
+                    return false;
+                }
+                match parent_id {
+                    Some(parent_id) => category.parent_id.as_deref() == Some(parent_id),
+                    None => {
+                        category.parent_id.is_none()
+                            && !category.is_subcategory.unwrap_or(false)
+                    }
+                }
+            })
+            .collect::<Vec<_>>();
+        children.sort_by_key(|category| category_weight(category));
+
+        for category in children {
+            visited.insert(category.id.clone());
+            ordered.push(category.clone());
+
+            let mut grandchildren = categories
+                .iter()
+                .filter(|child| {
+                    !visited.contains(&child.id)
+                        && child.parent_id.as_deref() == Some(category.id.as_str())
+                })
+                .collect::<Vec<_>>();
+            grandchildren.sort_by_key(|child| category_weight(child));
+            for child in grandchildren {
+                visited.insert(child.id.clone());
+                ordered.push(child.clone());
+            }
+        }
+    };
+
+    append_children(None, &mut ordered, &mut visited);
+
+    // 兼容异常数据：parentId 指向已删除分类或层级字段不一致时，不丢失分类入口。
+    let mut remaining = categories
+        .iter()
+        .filter(|category| !visited.contains(&category.id))
+        .cloned()
+        .collect::<Vec<_>>();
+    remaining.sort_by_key(category_weight);
+    ordered.extend(remaining);
+    ordered
 }
 
 #[component]
@@ -429,25 +600,7 @@ fn CategoryManagerModal(
     let new_parent = RwSignal::new(String::new());
     let new_password = RwSignal::new(String::new());
 
-    let ordered_categories = Memo::new(move |_| {
-        let categories = draft.get();
-        let top_level = categories
-            .iter()
-            .filter(|cat| cat.parent_id.is_none() && !cat.is_subcategory.unwrap_or(false))
-            .cloned()
-            .collect::<Vec<_>>();
-        let mut ordered = Vec::new();
-        for parent in top_level {
-            let children = categories
-                .iter()
-                .filter(|cat| cat.parent_id.as_deref() == Some(parent.id.as_str()))
-                .cloned()
-                .collect::<Vec<_>>();
-            ordered.push(parent);
-            ordered.extend(children);
-        }
-        ordered
-    });
+    let ordered_categories = Memo::new(move |_| order_categories(&draft.get()));
 
     let parent_options = move |exclude_id: Option<String>| {
         draft
@@ -775,6 +928,11 @@ pub fn App() -> impl IntoView {
     let show_login = RwSignal::new(false);
     let active = RwSignal::new("all".to_string());
     let query = RwSignal::new(String::new());
+    let card_view = RwSignal::new(initial_card_view());
+    let theme = RwSignal::new(initial_theme());
+    let active_child_tab = RwSignal::new(None::<String>);
+    let collapsed_categories = RwSignal::new(HashSet::<String>::new());
+    let card_menu = RwSignal::new(None::<CardMenuState>);
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
     let show_categories = RwSignal::new(false);
@@ -896,10 +1054,35 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         if token.get().is_some() {
             show_login.set(false);
+            save_error.set(None);
             if let Some(snapshot) = pending_snapshot.get_untracked() {
                 sync_cloud(snapshot);
             }
         }
+    });
+
+    Effect::new(move |_| {
+        let mode = card_view.get();
+        if let Some(storage) = api::local_storage() {
+            let _ = storage.set_item(CARD_VIEW_KEY, &mode);
+        }
+    });
+
+    Effect::new(move |_| {
+        let mode = theme.get();
+        if let Some(storage) = api::local_storage() {
+            let _ = storage.set_item(THEME_KEY, &mode);
+        }
+        if let Some(document) = window().and_then(|w| w.document()) {
+            if let Some(element) = document.document_element() {
+                let _ = element.set_attribute("data-theme", &mode);
+            }
+        }
+    });
+
+    Effect::new(move |_| {
+        let _ = active.get();
+        active_child_tab.set(None);
     });
 
     let display_links = Memo::new(move |_| {
@@ -935,12 +1118,31 @@ pub fn App() -> impl IntoView {
     let visible_links = Memo::new(move |_| {
         let category_id = active.get();
         let keyword = query.get().trim().to_lowercase();
+        let category_scope = if category_id == "all" {
+            None
+        } else {
+            Some(descendant_ids(&category_id, &categories.get()))
+        };
+        let child_scope = if keyword.is_empty() {
+            active_child_tab
+                .get()
+                .map(|child_id| descendant_ids(&child_id, &categories.get()))
+        } else {
+            None
+        };
 
         display_links
             .get()
             .into_iter()
             .filter(|link| {
-                let category_matches = category_id == "all" || link.category_id == category_id;
+                let category_matches = match category_scope.as_ref() {
+                    None => true,
+                    Some(ids) => ids.contains(&link.category_id),
+                };
+                let child_matches = match child_scope.as_ref() {
+                    None => true,
+                    Some(ids) => ids.contains(&link.category_id),
+                };
                 let keyword_matches = keyword.is_empty()
                     || link.title.to_lowercase().contains(&keyword)
                     || link.url.to_lowercase().contains(&keyword)
@@ -950,7 +1152,7 @@ pub fn App() -> impl IntoView {
                         .unwrap_or_default()
                         .to_lowercase()
                         .contains(&keyword);
-                category_matches && keyword_matches
+                category_matches && child_matches && keyword_matches
             })
             .collect::<Vec<_>>()
     });
@@ -967,6 +1169,59 @@ pub fn App() -> impl IntoView {
                 .map(|category| category.name)
                 .unwrap_or_else(|| "分类".to_string())
         }
+    });
+
+    let nav_categories = Memo::new(move |_| order_categories(&categories.get()));
+    let visible_nav_categories = Memo::new(move |_| {
+        let collapsed = collapsed_categories.get();
+        nav_categories
+            .get()
+            .into_iter()
+            .filter(|category| {
+                category
+                    .parent_id
+                    .as_deref()
+                    .map(|parent_id| !collapsed.contains(parent_id))
+                    .unwrap_or(true)
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let child_tabs = Memo::new(move |_| {
+        let parent_id = active.get();
+        if parent_id == "all" || !query.get().trim().is_empty() {
+            return Vec::new();
+        }
+
+        let categories = categories.get();
+        let links = display_links.get();
+        let mut tabs = categories
+            .iter()
+            .filter(|category| category.parent_id.as_deref() == Some(parent_id.as_str()))
+            .filter_map(|category| {
+                let scope = descendant_ids(&category.id, &categories);
+                let count = links
+                    .iter()
+                    .filter(|link| scope.contains(&link.category_id))
+                    .count();
+                (count > 0).then(|| (category.clone(), count))
+            })
+            .collect::<Vec<_>>();
+        tabs.sort_by_key(|(category, _)| category_weight(category));
+        tabs
+    });
+
+    let active_parent_count = Memo::new(move |_| {
+        let category_id = active.get();
+        if category_id == "all" {
+            return display_links.get().len();
+        }
+        let scope = descendant_ids(&category_id, &categories.get());
+        display_links
+            .get()
+            .iter()
+            .filter(|link| scope.contains(&link.category_id))
+            .count()
     });
 
     let editing_link = Memo::new(move |_| {
@@ -1061,6 +1316,11 @@ pub fn App() -> impl IntoView {
         editing_id.set(None);
     });
 
+    let open_add_form = Callback::new(move |_| {
+        editing_id.set(None);
+        show_form.set(true);
+    });
+
     let delete_link = Callback::new(move |id: String| {
         let next_links = links
             .get_untracked()
@@ -1068,6 +1328,40 @@ pub fn App() -> impl IntoView {
             .filter(|link| link.id != id)
             .collect::<Vec<_>>();
         persist(next_links, categories.get_untracked());
+    });
+
+    let open_card_menu = Callback::new(move |(link_id, mut x, mut y): (String, i32, i32)| {
+        if let Some(window) = window() {
+            if let Ok(width) = window.inner_width() {
+                let max_x = width.as_f64().unwrap_or(375.0) as i32 - 148;
+                x = x.clamp(8, max_x.max(8));
+            }
+            if let Ok(height) = window.inner_height() {
+                let max_y = height.as_f64().unwrap_or(667.0) as i32 - 104;
+                y = y.clamp(8, max_y.max(8));
+            }
+        }
+        card_menu.set(Some(CardMenuState {
+            link_id,
+            position: CardMenuPosition { x, y },
+        }));
+    });
+
+    let close_card_menu = Callback::new(move |_: ()| card_menu.set(None));
+
+    let edit_menu_link = Callback::new(move |link_id: String| {
+        card_menu.set(None);
+        start_edit.run(link_id);
+    });
+
+    let delete_menu_link = Callback::new(move |link_id: String| {
+        card_menu.set(None);
+        let confirmed = window()
+            .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
+            .unwrap_or(false);
+        if confirmed {
+            delete_link.run(link_id);
+        }
     });
 
     let select_category = Callback::new(move |category_id: String| {
@@ -1093,6 +1387,16 @@ pub fn App() -> impl IntoView {
             }
         }
         active.set(category_id);
+    });
+
+    let toggle_category_collapsed = Callback::new(move |category_id: String| {
+        collapsed_categories.update(|collapsed| {
+            if collapsed.contains(&category_id) {
+                collapsed.remove(&category_id);
+            } else {
+                collapsed.insert(category_id);
+            }
+        });
     });
 
     let unlock_category = Callback::new(
@@ -1201,20 +1505,24 @@ pub fn App() -> impl IntoView {
                         on:input=move |ev| query.set(event_target_value(&ev))
                     />
                 </div>
-                <button
-                    class="top-add"
-                    type="button"
-                    on:click=move |_| {
-                        if show_form.get() {
-                            cancel_form.run(());
-                        } else {
-                            editing_id.set(None);
-                            show_form.set(true);
-                        }
-                    }
-                >
-                    {move || if show_form.get() { "关闭" } else { "+ 添加" }}
-                </button>
+                <div class="view-toggle" role="group" aria-label="书签卡片样式">
+                    <button
+                        type="button"
+                        title="长方形卡片"
+                        class=move || if card_view.get() == "detailed" { "active" } else { "" }
+                        on:click=move |_| card_view.set("detailed".to_string())
+                    >
+                        <span class="view-toggle-icon rect-icon"></span>
+                    </button>
+                    <button
+                        type="button"
+                        title="正方形图标"
+                        class=move || if card_view.get() == "compact" { "active" } else { "" }
+                        on:click=move |_| card_view.set("compact".to_string())
+                    >
+                        <span class="view-toggle-icon square-icon"></span>
+                    </button>
+                </div>
             </header>
 
             <div class="shell">
@@ -1234,17 +1542,37 @@ pub fn App() -> impl IntoView {
                         </button>
 
                         <For
-                            each=move || categories.get()
+                            each=move || visible_nav_categories.get()
                             key=|category| category.id.clone()
                             children=move |category| {
                                 let count_id = category.id.clone();
+                                let child = category.parent_id.is_some()
+                                    || category.is_subcategory.unwrap_or(false);
+                                let has_children = categories
+                                    .get_untracked()
+                                    .iter()
+                                    .any(|item| {
+                                        item.parent_id.as_deref() == Some(count_id.as_str())
+                                    });
+                                let collapsed = {
+                                    let collapsed_id = count_id.clone();
+                                    Signal::derive(move || {
+                                        collapsed_categories
+                                            .get()
+                                            .contains(&collapsed_id)
+                                    })
+                                };
                                 let locked = !token.get().is_some()
                                     && category_is_protected(&category)
                                     && !category_tokens.get().contains_key(&category.id);
+                                let scope_ids = descendant_ids(
+                                    &count_id,
+                                    &categories.get_untracked(),
+                                );
                                 let count = display_links
                                     .get()
                                     .iter()
-                                    .filter(|link| link.category_id == count_id)
+                                    .filter(|link| scope_ids.contains(&link.category_id))
                                     .count();
                                 view! {
                                     <CategoryNav
@@ -1252,20 +1580,16 @@ pub fn App() -> impl IntoView {
                                         active=active
                                         count=count
                                         locked=locked
+                                        child=child
+                                        has_children=has_children
+                                        collapsed=collapsed
                                         on_select=select_category
+                                        on_toggle=toggle_category_collapsed
                                     />
                                 }
                             }
                         />
                     </nav>
-
-                    <button
-                        type="button"
-                        class="manage-categories"
-                        on:click=move |_| open_category_manager.run(())
-                    >
-                        "⚙ 分类管理"
-                    </button>
 
                     <div class="auth-box">
                         {move || {
@@ -1303,6 +1627,50 @@ pub fn App() -> impl IntoView {
                         <span>{move || format!("{} 条结果", visible_links.get().len())}</span>
                     </div>
 
+                    {move || {
+                        let tabs = child_tabs.get();
+                        if tabs.is_empty() {
+                            return ().into_any();
+                        }
+                        let all_count = active_parent_count.get();
+                        let selected = active_child_tab.get();
+                        view! {
+                            <div class="subcategory-tabs" role="tablist" aria-label="子分类">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class=if selected.is_none() { "active" } else { "" }
+                                    on:click=move |_| active_child_tab.set(None)
+                                >
+                                    <span>"全部"</span>
+                                    <span class="subcategory-count">{all_count}</span>
+                                </button>
+                                <For
+                                    each=move || child_tabs.get()
+                                    key=|(category, _)| category.id.clone()
+                                    children=move |(category, count)| {
+                                        let tab_id = category.id.clone();
+                                        let is_active = selected.as_deref() == Some(tab_id.as_str());
+                                        view! {
+                                            <button
+                                                type="button"
+                                                role="tab"
+                                                class=if is_active { "active" } else { "" }
+                                                on:click=move |_| {
+                                                    active_child_tab.set(Some(tab_id.clone()))
+                                                }
+                                            >
+                                                <span>{category.name.clone()}</span>
+                                                <span class="subcategory-count">{count}</span>
+                                            </button>
+                                        }
+                                    }
+                                />
+                            </div>
+                        }
+                        .into_any()
+                    }}
+
                     {move || save_error.get().map(|message| view! {
                         <div class="banner error-banner">
                             <span>{message}</span>
@@ -1310,16 +1678,6 @@ pub fn App() -> impl IntoView {
                                 <button type="button" on:click=retry_sync>"重试同步"</button>
                             })}
                         </div>
-                    })}
-
-                    {move || show_form.get().then(|| view! {
-                        <LinkForm
-                            categories=categories.get()
-                            default_category=default_category.get()
-                            initial=editing_link.get()
-                            on_submit=submit_link
-                            on_cancel=cancel_form
-                        />
                     })}
 
                     {move || {
@@ -1345,7 +1703,13 @@ pub fn App() -> impl IntoView {
                             view! { <div class="state">"当前分类暂无匹配书签"</div> }.into_any()
                         } else {
                             view! {
-                                <div class="grid">
+                                <div class=move || {
+                                    if card_view.get() == "compact" {
+                                        "grid compact-grid"
+                                    } else {
+                                        "grid detailed-grid"
+                                    }
+                                }>
                                     <For
                                         each=move || visible_links.get()
                                         key=|link| link.id.clone()
@@ -1353,8 +1717,9 @@ pub fn App() -> impl IntoView {
                                             view! {
                                                 <LinkCard
                                                     link=link
-                                                    on_edit=start_edit
-                                                    on_delete=delete_link
+                                                    view_mode=card_view
+                                                    auth_token=token
+                                                    on_context=open_card_menu
                                                 />
                                             }
                                         }
@@ -1366,6 +1731,118 @@ pub fn App() -> impl IntoView {
                     }}
                 </main>
             </div>
+
+            <div class="fab-stack" role="group" aria-label="快捷操作">
+                <button
+                    type="button"
+                    class="fab fab-secondary theme-fab"
+                    title=move || if theme.get() == "dark" { "切换浅色主题" } else { "切换深色主题" }
+                    aria-label=move || if theme.get() == "dark" { "切换浅色主题" } else { "切换深色主题" }
+                    on:click=move |_| {
+                        theme.set(if theme.get() == "dark" {
+                            "light".to_string()
+                        } else {
+                            "dark".to_string()
+                        })
+                    }
+                >
+                    {move || if theme.get() == "dark" { "☀" } else { "🌙" }}
+                </button>
+                {move || {
+                    token.get().is_some().then(|| {
+                        view! {
+                            <button
+                                type="button"
+                                class="fab fab-secondary"
+                                title="分类管理"
+                                aria-label="分类管理"
+                                on:click=move |_| open_category_manager.run(())
+                            >
+                                <span aria-hidden="true">"⚙"</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="fab fab-primary"
+                                title="添加书签"
+                                aria-label="添加书签"
+                                on:click=move |_| open_add_form.run(())
+                            >
+                                <span aria-hidden="true">"＋"</span>
+                            </button>
+                        }
+                    })
+                }}
+            </div>
+
+            {move || {
+                card_menu.get().map(|menu| {
+                    let edit_id = menu.link_id.clone();
+                    let delete_id = menu.link_id.clone();
+                    view! {
+                        <div
+                            class="card-context-layer"
+                            on:click=move |_| close_card_menu.run(())
+                            on:contextmenu=move |event| {
+                                event.prevent_default();
+                                close_card_menu.run(());
+                            }
+                        >
+                            <div
+                                class="card-context-menu"
+                                role="menu"
+                                style=format!(
+                                    "left:{}px;top:{}px;",
+                                    menu.position.x, menu.position.y
+                                )
+                                on:click=move |event| event.stop_propagation()
+                            >
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    on:click=move |_| edit_menu_link.run(edit_id.clone())
+                                >
+                                    "✎ 编辑"
+                                </button>
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    class="danger"
+                                    on:click=move |_| delete_menu_link.run(delete_id.clone())
+                                >
+                                    "× 删除"
+                                </button>
+                            </div>
+                        </div>
+                    }
+                })
+            }}
+
+            {move || {
+                show_form.get().then(|| {
+                    view! {
+                        <div
+                            class="modal-backdrop link-modal-backdrop"
+                            on:click=move |_| cancel_form.run(())
+                        >
+                            <div
+                                class="link-modal"
+                                role="dialog"
+                                aria-modal="true"
+                                aria-label="书签编辑弹窗"
+                                on:click=move |event| event.stop_propagation()
+                            >
+                                <LinkForm
+                                    categories=categories.get()
+                                    default_category=default_category.get()
+                                    initial=editing_link.get()
+                                    on_submit=submit_link
+                                    on_cancel=cancel_form
+                                />
+                            </div>
+                        </div>
+                    }
+                })
+            }}
 
             {move || {
                 show_login.get().then(|| {
