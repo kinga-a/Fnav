@@ -31,7 +31,12 @@ trunk build --release
 node scripts/build-rust-edgeone.mjs
 ```
 
-该脚本会在缺少 Rust/Trunk 的构建机上临时安装稳定工具链和 Trunk，然后构建 WASM，并复制 EdgeOne Functions。
+EdgeOne 云端构建不再安装 Rust/Trunk，而是校验并使用仓库中已提交的 `dist-rust/` 产物，然后复制 EdgeOne Functions。修改 Rust 代码后，需要在本地重新执行生产构建，并把更新后的 `dist-rust/` 文件一起提交：
+
+```bash
+pnpm run build:rust
+git add dist-rust
+```
 
 ## 已打通的最小闭环
 

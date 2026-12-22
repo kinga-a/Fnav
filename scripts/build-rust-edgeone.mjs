@@ -1,71 +1,48 @@
 // EdgeOne Pages build entry for the Rust/WASM UI.
-// The existing /functions JavaScript API remains unchanged; this script only
-// builds rust-web into the static output directory expected by edgeone.json.
+//
+// The Rust release artifacts under dist-rust are committed to Git. EdgeOne's
+// build image may not have a working Rust installer (for example, `chmod` can
+// be unavailable), so cloud builds must not compile Rust. Rebuild artifacts
+// locally with:
+//
+//   pnpm run build:rust
+//
+// Then commit the updated dist-rust files before pushing.
 
 import { execSync } from 'node:child_process';
-import { mkdtempSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const rustDir = path.join(root, 'rust-web');
-const cargoBin = path.join(process.env.HOME || '/root', '.cargo', 'bin');
-const trunkVersion = '0.22.3';
+const distDir = path.join(root, 'dist-rust');
+const indexFile = path.join(distDir, 'index.html');
 
-process.env.PATH = `${cargoBin}:${process.env.PATH || ''}`;
-
-function run(command, options = {}) {
+function run(command) {
   console.log(`[rust-build] ${command}`);
   execSync(command, {
     stdio: 'inherit',
-    cwd: options.cwd || root,
+    cwd: root,
     env: process.env,
   });
 }
 
-function hasCommand(command) {
-  try {
-    execSync(`command -v ${command}`, { stdio: 'ignore', env: process.env });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-if (!existsSync(path.join(rustDir, 'Cargo.toml'))) {
-  throw new Error(`Rust project not found: ${rustDir}`);
-}
-
-if (!hasCommand('cargo')) {
-  console.log('[rust-build] Cargo not found, installing stable Rust...');
-  run(
-    "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable",
+if (!existsSync(indexFile)) {
+  console.error(`[rust-build] Missing ${path.relative(root, indexFile)}.`);
+  console.error(
+    '[rust-build] Run `pnpm run build:rust` locally, commit dist-rust, and push again.',
   );
+  process.exit(1);
 }
 
-run('rustup target add wasm32-unknown-unknown');
-
-if (!hasCommand('trunk')) {
-  const nodeArch = process.arch;
-  if (nodeArch !== 'x64') {
-    throw new Error(
-      `Automatic Trunk install currently supports x64 Linux; received ${nodeArch}. Install Trunk manually or commit prebuilt dist-rust.`,
-    );
-  }
-
-  const installDir = mkdtempSync(path.join(tmpdir(), 'trunk-'));
-  const archive = path.join(installDir, 'trunk.tar.gz');
-  const url = `https://github.com/trunk-rs/trunk/releases/download/v${trunkVersion}/trunk-x86_64-unknown-linux-gnu.tar.gz`;
-
-  console.log(`[rust-build] Installing Trunk ${trunkVersion}...`);
-  run(`curl -fL "${url}" -o "${archive}"`);
-  run(`tar -xzf "${archive}" -C "${installDir}"`);
-  run(
-    `find "${installDir}" -type f -name trunk -exec install -m 755 {} "${cargoBin}/trunk" \\;`,
+const files = readdirSync(distDir);
+if (!files.some((file) => file.endsWith('.wasm'))) {
+  console.error('[rust-build] No .wasm artifact found in dist-rust.');
+  console.error(
+    '[rust-build] Rebuild locally with `pnpm run build:rust` and commit the generated files.',
   );
+  process.exit(1);
 }
 
-run('trunk build --release', { cwd: rustDir });
+console.log('[rust-build] Using committed Rust/WASM artifacts from dist-rust.');
 run('node scripts/prepare-edgeone.mjs');
-
-console.log('[rust-build] Rust/WASM output is ready in dist-rust.');
+console.log('[rust-build] EdgeOne output is ready.');

@@ -5,8 +5,15 @@ node_modules/
 # Build output
 dist/
 dist-ssr/
-dist-rust/
 rust-web/target/
+
+# Rust/WASM release artifacts are committed for EdgeOne builds because the
+# cloud builder does not provide a reliable Rust toolchain installation path.
+/dist-rust/*
+!/dist-rust/index.html
+!/dist-rust/*.js
+!/dist-rust/*.wasm
+!/dist-rust/*.css
 
 # EdgeOne generated functions
 cloud-functions/
