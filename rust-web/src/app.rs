@@ -175,7 +175,11 @@ fn LinkForm(
 }
 
 #[component]
-fn LoginPanel(token: RwSignal<Option<String>>, needs_login: RwSignal<bool>) -> impl IntoView {
+fn LoginPanel(
+    token: RwSignal<Option<String>>,
+    needs_login: RwSignal<bool>,
+    on_cancel: Callback<()>,
+) -> impl IntoView {
     let password = RwSignal::new(String::new());
     let totp = RwSignal::new(String::new());
     let error = RwSignal::new(None::<String>);
@@ -218,7 +222,17 @@ fn LoginPanel(token: RwSignal<Option<String>>, needs_login: RwSignal<bool>) -> i
 
     view! {
         <div class="login-card">
-            <h3>管理员登录</h3>
+            <div class="login-head">
+                <h3>管理员登录</h3>
+                <button
+                    type="button"
+                    class="login-close"
+                    aria-label="关闭登录窗口"
+                    on:click=move |_| on_cancel.run(())
+                >
+                    "×"
+                </button>
+            </div>
             <form on:submit=submit>
                 <input
                     type="password"
@@ -234,9 +248,14 @@ fn LoginPanel(token: RwSignal<Option<String>>, needs_login: RwSignal<bool>) -> i
                     prop:value=move || totp.get()
                     on:input=move |ev| totp.set(event_target_value(&ev))
                 />
-                <button type="submit" disabled=move || loading.get()>
-                    {move || if loading.get() { "登录中..." } else { "登录" }}
-                </button>
+                <div class="login-actions">
+                    <button type="submit" disabled=move || loading.get()>
+                        {move || if loading.get() { "登录中..." } else { "登录" }}
+                    </button>
+                    <button type="button" class="ghost-btn" on:click=move |_| on_cancel.run(())>
+                        "稍后"
+                    </button>
+                </div>
                 {move || error.get().map(|message| view! { <div class="error">{message}</div> })}
             </form>
         </div>
@@ -279,6 +298,7 @@ pub fn App() -> impl IntoView {
     let save_error = RwSignal::new(None::<String>);
     let pending_snapshot = RwSignal::new(None::<CacheData>);
     let needs_login = RwSignal::new(false);
+    let show_login = RwSignal::new(false);
     let active = RwSignal::new("all".to_string());
     let query = RwSignal::new(String::new());
     let show_form = RwSignal::new(false);
@@ -286,22 +306,34 @@ pub fn App() -> impl IntoView {
     let reload = RwSignal::new(0_u64);
 
     let sync_cloud = move |snapshot: CacheData| {
+        pending_snapshot.set(Some(snapshot.clone()));
+        save_error.set(None);
+
         let Some(auth_token) = token.get() else {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
             return;
         };
         if auth_token.is_empty() {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
             return;
         }
 
-        pending_snapshot.set(Some(snapshot.clone()));
-        save_error.set(None);
         spawn_local(async move {
             match api::save_snapshot(&auth_token, &snapshot).await {
-                Ok(()) => pending_snapshot.set(None),
+                Ok(()) => {
+                    pending_snapshot.set(None);
+                    save_error.set(None);
+                    reload.update(|value| *value += 1);
+                }
                 Err(SaveError::Unauthorized) => {
                     api::clear_token();
                     token.set(None);
                     needs_login.set(true);
+                    show_login.set(true);
                     save_error.set(Some(SaveError::Unauthorized.to_string()));
                 }
                 Err(message) => save_error.set(Some(message.to_string())),
@@ -323,6 +355,14 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         let current_token = token.get();
         let _ = reload.get();
+
+        // Do not let a pre-login cloud read overwrite optimistic local writes.
+        // A successful sync clears the pending snapshot and bumps reload.
+        if pending_snapshot.get_untracked().is_some() {
+            loading.set(false);
+            return;
+        }
+
         loading.set(links.get_untracked().is_empty());
         error.set(None);
 
@@ -373,6 +413,14 @@ pub fn App() -> impl IntoView {
 
             loading.set(false);
         });
+    });
+
+    Effect::new(move |_| {
+        if token.get().is_some() {
+            if let Some(snapshot) = pending_snapshot.get_untracked() {
+                sync_cloud(snapshot);
+            }
+        }
     });
 
     let visible_links = Memo::new(move |_| {
@@ -510,6 +558,15 @@ pub fn App() -> impl IntoView {
         }
     };
 
+    let open_login = Callback::new(move |_: ()| show_login.set(true));
+    let cancel_login = Callback::new(move |_: ()| show_login.set(false));
+    let logout = Callback::new(move |_: ()| {
+        api::clear_token();
+        token.set(None);
+        needs_login.set(true);
+        show_login.set(true);
+    });
+
     view! {
         <div class="app">
             <header class="topbar">
@@ -569,13 +626,34 @@ pub fn App() -> impl IntoView {
                         />
                     </nav>
 
-                    {move || {
-                        if needs_login.get() {
-                            view! { <LoginPanel token=token needs_login=needs_login /> }.into_any()
-                        } else {
-                            ().into_any()
-                        }
-                    }}
+                    <div class="auth-box">
+                        {move || {
+                            if token.get().is_some() {
+                                view! {
+                                    <div class="auth-status">
+                                        <span class="auth-online">"已登录"</span>
+                                        <button type="button" on:click=move |_| logout.run(())>
+                                            "退出"
+                                        </button>
+                                    </div>
+                                }
+                                .into_any()
+                            } else if needs_login.get() {
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="login-open"
+                                        on:click=move |_| open_login.run(())
+                                    >
+                                        "管理员登录"
+                                    </button>
+                                }
+                                .into_any()
+                            } else {
+                                ().into_any()
+                            }
+                        }}
+                    </div>
                 </aside>
 
                 <main class="content">
@@ -647,6 +725,20 @@ pub fn App() -> impl IntoView {
                     }}
                 </main>
             </div>
+
+            {move || {
+                show_login.get().then(|| {
+                    view! {
+                        <div class="modal-backdrop" role="presentation">
+                            <LoginPanel
+                                token=token
+                                needs_login=needs_login
+                                on_cancel=cancel_login
+                            />
+                        </div>
+                    }
+                })
+            }}
         </div>
     }
 }

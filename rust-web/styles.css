@@ -76,6 +76,33 @@ button { cursor: pointer; }
 }
 .login-card .hint, .error { font-size: 12px; line-height: 1.45; color: var(--muted); }
 .error { color: #dc2626; }
+.login-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.login-head h3 { margin: 0; }
+.login-close {
+  width: 28px; height: 28px; border: 0; border-radius: 8px;
+  background: #f1f5f9; color: #64748b; font-size: 18px; line-height: 1;
+}
+.login-actions { display: flex; gap: 8px; }
+.login-actions button { flex: 1; }
+.auth-box { margin-top: auto; }
+.auth-status {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border: 1px solid var(--line); border-radius: 12px; padding: 9px 10px;
+  background: white; font-size: 12px; color: var(--muted);
+}
+.auth-status button, .login-open {
+  border: 0; border-radius: 9px; background: var(--blue-soft); color: var(--blue);
+  padding: 7px 10px; font-size: 12px; font-weight: 750;
+}
+.login-open { width: 100%; }
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 50; padding: 18px;
+  display: grid; place-items: center; background: rgba(15, 23, 42, .42);
+  backdrop-filter: blur(3px);
+}
+.modal-backdrop .login-card {
+  width: min(100%, 380px); margin: 0; box-shadow: 0 24px 70px rgba(15, 23, 42, .28);
+}
 
 .content { padding: 24px; min-width: 0; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
