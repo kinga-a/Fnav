@@ -485,9 +485,7 @@ fn LoginPanel(
                     class="login-close"
                     aria-label="关闭登录窗口"
                     on:click=move |_| on_cancel.run(())
-                >
-                    "×"
-                </button>
+                ></button>
             </div>
             <form on:submit=submit>
                 <input
@@ -698,9 +696,12 @@ fn CategoryUnlockModal(
             <div class="login-card category-unlock-card">
                 <div class="login-head">
                     <h3>{format!("解锁「{category_name}」")}</h3>
-                    <button type="button" class="login-close" on:click=move |_| on_cancel.run(())>
-                        "×"
-                    </button>
+                    <button
+                        type="button"
+                        class="login-close"
+                        aria-label="关闭分类解锁"
+                        on:click=move |_| on_cancel.run(())
+                    ></button>
                 </div>
                 <p class="hint">"该分类受密码保护，请输入分类访问密码。"</p>
                 <form on:submit=submit>
@@ -896,7 +897,12 @@ fn CategoryManagerModal(
             <div class="category-modal" role="dialog" aria-modal="true">
                 <div class="category-modal-head">
                     <h3>"分类管理"</h3>
-                    <button type="button" class="login-close" on:click=move |_| on_cancel.run(())>"×"</button>
+                    <button
+                        type="button"
+                        class="login-close"
+                        aria-label="关闭分类管理"
+                        on:click=move |_| on_cancel.run(())
+                    ></button>
                 </div>
 
                 <div class="category-list">
@@ -1826,9 +1832,7 @@ pub fn App() -> impl IntoView {
                                     title="退出登录"
                                     aria-label="退出登录"
                                     on:click=move |_| logout.run(())
-                                >
-                                    "⏻"
-                                </button>
+                                ></button>
                             }.into_any()
                         } else {
                             view! {
@@ -1838,9 +1842,7 @@ pub fn App() -> impl IntoView {
                                     title="管理员登录"
                                     aria-label="管理员登录"
                                     on:click=move |_| open_login.run(())
-                                >
-                                    "🔑"
-                                </button>
+                                ></button>
                             }.into_any()
                         }
                     }}
@@ -1850,9 +1852,7 @@ pub fn App() -> impl IntoView {
                         title="设置"
                         aria-label="设置"
                         on:click=move |_| open_settings.run(())
-                    >
-                        "⚙"
-                    </button>
+                    ></button>
                 </div>
             </header>
 
@@ -1874,9 +1874,7 @@ pub fn App() -> impl IntoView {
                             class="drawer-close"
                             aria-label="关闭分类抽屉"
                             on:click=move |_| mobile_nav_open.set(false)
-                        >
-                            "×"
-                        </button>
+                        ></button>
                     </div>
                     <nav class="nav-list">
                         <button
@@ -2085,9 +2083,7 @@ pub fn App() -> impl IntoView {
                             "dark".to_string()
                         })
                     }
-                >
-                    {move || if theme.get() == "dark" { "☀" } else { "🌙" }}
-                </button>
+                ></button>
                 {move || {
                     token.get().is_some().then(|| {
                         view! {
@@ -2097,18 +2093,14 @@ pub fn App() -> impl IntoView {
                                 title="分类管理"
                                 aria-label="分类管理"
                                 on:click=move |_| open_category_manager.run(())
-                            >
-                                <span aria-hidden="true">"⚙"</span>
-                            </button>
+                            ></button>
                             <button
                                 type="button"
                                 class="fab fab-primary"
                                 title="添加书签"
                                 aria-label="添加书签"
                                 on:click=move |_| open_add_form.run(())
-                            >
-                                <span aria-hidden="true">"＋"</span>
-                            </button>
+                            ></button>
                         }
                     })
                 }}
@@ -2160,9 +2152,7 @@ pub fn App() -> impl IntoView {
                                         class="modal-close"
                                         aria-label="关闭设置"
                                         on:click=move |_| close_settings.run(())
-                                    >
-                                        "×"
-                                    </button>
+                                    ></button>
                                 </div>
 
                                 <section class="settings-section">
