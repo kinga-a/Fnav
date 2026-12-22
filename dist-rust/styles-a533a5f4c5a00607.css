@@ -24,7 +24,6 @@ button { cursor: pointer; }
 
 .app { min-height: 100dvh; display: flex; flex-direction: column; }
 .topbar {
-  position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; gap: 14px;
   padding: 14px 22px; background: rgba(255,255,255,.88);
   border-bottom: 1px solid var(--line); backdrop-filter: blur(14px);
@@ -1116,8 +1115,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (min-width: 761px) {
   .sidebar {
     position: sticky;
-    top: 80px;
-    max-height: calc(100dvh - 92px);
+    top: 20px;
+    max-height: calc(100dvh - 40px);
     overflow: hidden;
   }
   .sidebar .nav-list {
@@ -1692,7 +1691,7 @@ html { scroll-behavior: smooth; }
   gap: 34px;
 }
 .category-section {
-  scroll-margin-top: 84px;
+  scroll-margin-top: 20px;
   min-width: 0;
 }
 .category-section-head {
@@ -1784,7 +1783,7 @@ html { scroll-behavior: smooth; }
 }
 @media (max-width: 760px) {
   .category-page { gap: 26px; }
-  .category-section { scroll-margin-top: 132px; }
+  .category-section { scroll-margin-top: 16px; }
   .category-section-head { margin-bottom: 11px; }
   .category-section-head h2 { font-size: 17px; }
   .category-section .subcategory-tabs { margin-bottom: 11px; }
