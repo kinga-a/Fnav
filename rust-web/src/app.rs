@@ -567,8 +567,8 @@ fn CategoryNav(
                 }
                 on:click=move |_| on_select.run(button_id.clone())
             >
-                {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-label">{label}</span>
+                {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-count">{count}</span>
             </button>
             {has_children.then(|| view! {
@@ -728,9 +728,12 @@ fn CategorySection(
     active_child: RwSignal<Option<String>>,
     view_mode: RwSignal<String>,
     auth_token: RwSignal<Option<String>>,
+    unlock_tokens: RwSignal<HashMap<String, String>>,
     on_manage: Callback<String>,
+    on_select_category: Callback<String>,
 ) -> impl IntoView {
     let parent_id = category.id.clone();
+    let protected = category_is_protected(&category);
     let selected_child = Memo::new({
         let parent_id = parent_id.clone();
         move |_| {
@@ -739,6 +742,15 @@ fn CategorySection(
             } else {
                 None
             }
+        }
+    });
+
+    let locked = Signal::derive({
+        let parent_id = parent_id.clone();
+        move || {
+            protected
+                && auth_token.get().is_none()
+                && !unlock_tokens.get().contains_key(&parent_id)
         }
     });
 
@@ -769,7 +781,10 @@ fn CategorySection(
                         .iter()
                         .filter(|link| child_scope.contains(&link.category_id))
                         .count();
-                    (count > 0).then(|| (child.clone(), count))
+                    let child_locked = category_is_protected(child)
+                        && auth_token.get().is_none()
+                        && !unlock_tokens.get().contains_key(&child.id);
+                    (count > 0 || child_locked).then(|| (child.clone(), count))
                 })
                 .collect::<Vec<_>>()
         }
@@ -795,16 +810,37 @@ fn CategorySection(
     view! {
         <section class="category-section" id=section_id>
             <div class="category-section-head">
+                {protected.then(|| view! {
+                    <span class="section-lock-icon" aria-hidden="true"></span>
+                })}
                 <h2>{category.name.clone()}</h2>
                 <span class="category-section-count">{move || total_count.get()}</span>
             </div>
 
             {move || {
+                if locked.get() {
+                    let unlock_id = parent_id.clone();
+                    return view! {
+                        <div class="category-locked-panel">
+                            <span class="category-lock-illustration" aria-hidden="true"></span>
+                            <strong>"该分类已加密"</strong>
+                            <p>"输入分类访问密码后，才会显示其中的书签。"</p>
+                            <button
+                                type="button"
+                                class="primary-btn"
+                                on:click=move |_| on_select_category.run(unlock_id.clone())
+                            >
+                                "输入密码解锁"
+                            </button>
+                        </div>
+                    }
+                    .into_any();
+                }
+
                 if child_tabs.get().is_empty() {
                     return ().into_any();
                 }
                 let all_tab_parent = tabs_parent.clone();
-                let for_parent = tabs_parent.clone();
                 view! {
                     <div class="subcategory-tabs" role="tablist" aria-label="子分类">
                         <button
@@ -825,7 +861,6 @@ fn CategorySection(
                             children=move |(child, count)| {
                                 let tab_id = child.id.clone();
                                 let active_tab_id = tab_id.clone();
-                                let tab_parent = for_parent.clone();
                                 view! {
                                     <button
                                         type="button"
@@ -838,8 +873,7 @@ fn CategorySection(
                                             }
                                         }
                                         on:click=move |_| {
-                                            active_parent.set(tab_parent.clone());
-                                            active_child.set(Some(tab_id.clone()));
+                                            on_select_category.run(tab_id.clone());
                                         }
                                     >
                                         <span>{child.name.clone()}</span>
@@ -853,12 +887,20 @@ fn CategorySection(
                 .into_any()
             }}
 
-            <BookmarkGrid
-                links=visible_links
-                view_mode=view_mode
-                auth_token=auth_token
-                on_manage=on_manage
-            />
+            {move || {
+                if locked.get() {
+                    return ().into_any();
+                }
+                view! {
+                    <BookmarkGrid
+                        links=visible_links
+                        view_mode=view_mode
+                        auth_token=auth_token
+                        on_manage=on_manage
+                    />
+                }
+                .into_any()
+            }}
         </section>
     }
 }
@@ -1641,6 +1683,8 @@ pub fn App() -> impl IntoView {
     let category_sections = Memo::new(move |_| {
         let ordered_categories = order_categories(&categories.get());
         let all_links = display_links.get();
+        let is_admin = token.get().is_some();
+        let unlocked_tokens = category_tokens.get();
 
         ordered_categories
             .into_iter()
@@ -1669,7 +1713,11 @@ pub fn App() -> impl IntoView {
                     })
                     .collect::<Vec<_>>();
 
-                (!links.is_empty()).then(|| (category, links, child_tabs))
+                let locked = category_is_protected(&category)
+                    && !is_admin
+                    && !unlocked_tokens.contains_key(&category.id);
+
+                (!links.is_empty() || locked).then(|| (category, links, child_tabs))
             })
             .collect::<Vec<_>>()
     });
@@ -2276,7 +2324,9 @@ pub fn App() -> impl IntoView {
                                                         active_child=active_child_tab
                                                         view_mode=card_view
                                                         auth_token=token
+                                                        unlock_tokens=category_tokens
                                                         on_manage=start_edit
+                                                        on_select_category=select_category
                                                     />
                                                 }
                                             }
