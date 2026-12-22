@@ -26,18 +26,6 @@ fn initial_theme() -> String {
         .unwrap_or_else(|| "light".to_string())
 }
 
-#[derive(Debug, Clone, Copy)]
-struct CardMenuPosition {
-    x: i32,
-    y: i32,
-}
-
-#[derive(Debug, Clone)]
-struct CardMenuState {
-    link_id: String,
-    position: CardMenuPosition,
-}
-
 #[derive(Debug, Clone)]
 struct LinkFormInput {
     id: Option<String>,
@@ -46,6 +34,8 @@ struct LinkFormInput {
     description: String,
     category_id: String,
     is_private: bool,
+    icon: Option<String>,
+    icon_type: String,
 }
 
 #[component]
@@ -53,7 +43,7 @@ fn LinkCard(
     link: LinkItem,
     view_mode: RwSignal<String>,
     auth_token: RwSignal<Option<String>>,
-    on_context: Callback<(String, i32, i32)>,
+    on_manage: Callback<String>,
 ) -> impl IntoView {
     let icon = link
         .icon
@@ -102,7 +92,7 @@ fn LinkCard(
                     return;
                 }
                 event.prevent_default();
-                on_context.run((context_id.clone(), event.client_x(), event.client_y()));
+                on_manage.run(context_id.clone());
             }
             on:pointerdown=move |event| {
                 if auth_token.get_untracked().is_none() || event.pointer_type() != "touch" {
@@ -117,7 +107,7 @@ fn LinkCard(
 
                 let callback = Closure::once(move || {
                     long_pressed.set_value(true);
-                    on_context.run((id, x, y));
+                    on_manage.run(id);
                 });
                 if let Some(window) = window() {
                     if let Ok(timer_id) = window.set_timeout_with_callback_and_timeout_and_arguments_0(
@@ -181,6 +171,74 @@ fn LinkCard(
     }
 }
 
+fn normalize_site_url(raw: &str) -> String {
+    let value = raw.trim();
+    if value.starts_with("http://") || value.starts_with("https://") {
+        value.to_string()
+    } else {
+        format!("https://{value}")
+    }
+}
+
+fn site_origin_and_domain(raw_url: &str) -> (String, String) {
+    let normalized = normalize_site_url(raw_url);
+    let without_scheme = normalized
+        .strip_prefix("https://")
+        .or_else(|| normalized.strip_prefix("http://"))
+        .unwrap_or(&normalized);
+    let host = without_scheme.split(['/', '?', '#']).next().unwrap_or(without_scheme);
+    let scheme = if normalized.starts_with("http://") { "http" } else { "https" };
+    (format!("{scheme}://{host}"), host.to_string())
+}
+
+fn icon_url_for_source(source: &str, raw_url: &str) -> Option<String> {
+    if raw_url.trim().is_empty() || source == "letter" {
+        return None;
+    }
+    let normalized = normalize_site_url(raw_url);
+    let (origin, domain) = site_origin_and_domain(&normalized);
+    match source {
+        "google" => Some(format!(
+            "https://www.google.com/s2/favicons?domain={domain}&sz=128"
+        )),
+        "favicon" => Some(format!("{origin}/favicon.ico")),
+        "xinac" => Some(format!(
+            "https://api.xinac.net/icon/?url={}",
+            js_sys::encode_uri_component(&normalized)
+        )),
+        _ => None,
+    }
+}
+
+fn detect_icon_source(link: &LinkItem) -> String {
+    if let Some(icon_type) = link.icon_type.as_deref() {
+        let mapped = match icon_type {
+            "google" => Some("google"),
+            "xinac" => Some("xinac"),
+            "origin" | "favicon" => Some("favicon"),
+            "none" | "letter" => Some("letter"),
+            _ => None,
+        };
+        if let Some(source) = mapped {
+            return source.to_string();
+        }
+    }
+
+    let Some(icon) = link.icon.as_deref().map(str::trim).filter(|value| !value.is_empty()) else {
+        return "letter".to_string();
+    };
+
+    if icon.contains("google.com/s2/favicons") || icon.contains("/api/favicon?domain=") {
+        "google".to_string()
+    } else if icon.contains("api.xinac.net/icon") {
+        "xinac".to_string()
+    } else if icon.contains("/favicon.ico") {
+        "favicon".to_string()
+    } else {
+        "custom".to_string()
+    }
+}
+
 #[component]
 fn LinkForm(
     categories: Vec<Category>,
@@ -188,6 +246,7 @@ fn LinkForm(
     initial: Option<LinkItem>,
     on_submit: Callback<LinkFormInput>,
     on_cancel: Callback<()>,
+    on_delete: Option<Callback<String>>,
 ) -> impl IntoView {
     let editing_id = initial.as_ref().map(|link| link.id.clone());
     let title = RwSignal::new(initial.as_ref().map(|link| link.title.clone()).unwrap_or_default());
@@ -210,7 +269,28 @@ fn LinkForm(
             .and_then(|link| link.is_private)
             .unwrap_or(false),
     );
+    let source = RwSignal::new(
+        initial
+            .as_ref()
+            .map(detect_icon_source)
+            .unwrap_or_else(|| "xinac".to_string()),
+    );
+    let existing_icon = initial
+        .as_ref()
+        .and_then(|link| link.icon.clone())
+        .unwrap_or_default();
     let is_editing = editing_id.is_some();
+    let preview_icon = existing_icon.clone();
+    let submit_icon = existing_icon;
+    let submit_id = editing_id.clone();
+
+    let icon_preview = Memo::new(move |_| {
+        if source.get() == "custom" {
+            Some(preview_icon.clone()).filter(|value| !value.trim().is_empty())
+        } else {
+            icon_url_for_source(&source.get(), &url.get())
+        }
+    });
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -219,21 +299,59 @@ fn LinkForm(
         if title_value.is_empty() || url_value.is_empty() {
             return;
         }
+        let icon_type = source.get();
+        let icon = if icon_type == "custom" {
+            Some(submit_icon.clone()).filter(|value| !value.trim().is_empty())
+        } else {
+            icon_url_for_source(&icon_type, &url_value)
+        };
         on_submit.run(LinkFormInput {
-            id: editing_id.clone(),
+            id: submit_id.clone(),
             title: title_value,
             url: url_value,
             description: description.get().trim().to_string(),
             category_id: category_id.get(),
             is_private: is_private.get(),
+            icon,
+            icon_type,
         });
     };
 
     view! {
-        <form class="add-form" on:submit=submit>
+        <form class="add-form link-edit-form" on:submit=submit>
             <div class="form-title">
                 {if is_editing { "编辑书签" } else { "添加书签" }}
             </div>
+
+            <div class="link-icon-editor">
+                <div class="link-icon-preview">
+                    {move || match icon_preview.get() {
+                        Some(src) if !src.is_empty() => view! {
+                            <img src=src alt="" loading="lazy" />
+                        }.into_any(),
+                        _ => {
+                            let initial_char = title.get().chars().next().unwrap_or('?').to_string();
+                            view! { <span>{initial_char}</span> }.into_any()
+                        }
+                    }}
+                </div>
+                <label class="icon-source-field">
+                    <span>"图标源"</span>
+                    <select
+                        prop:value=move || source.get()
+                        on:change=move |ev| source.set(event_target_value(&ev))
+                    >
+                        <option value="xinac">"Xinac（默认）"</option>
+                        <option value="google">"Google Favicon"</option>
+                        <option value="favicon">"网站 Favicon"</option>
+                        <option value="letter">"标题首字"</option>
+                        {move || (source.get() == "custom").then(|| view! {
+                            <option value="custom">"已有自定义图标"</option>
+                        })}
+                    </select>
+                </label>
+            </div>
+
             <div class="form-row">
                 <input
                     required
@@ -249,17 +367,19 @@ fn LinkForm(
                     on:input=move |ev| url.set(event_target_value(&ev))
                 />
             </div>
+            <textarea
+                class="description-input"
+                rows="4"
+                placeholder="描述（可选）"
+                prop:value=move || description.get()
+                on:input=move |ev| description.set(event_target_value(&ev))
+            ></textarea>
             <div class="form-row">
-                <input
-                    placeholder="描述（可选）"
-                    prop:value=move || description.get()
-                    on:input=move |ev| description.set(event_target_value(&ev))
-                />
                 <select
                     prop:value=move || category_id.get()
                     on:change=move |ev| category_id.set(event_target_value(&ev))
                 >
-                    {categories.into_iter().map(|category| {
+                    {categories.clone().into_iter().map(|category| {
                         view! {
                             <option value=category.id>{category.name}</option>
                         }
@@ -274,12 +394,35 @@ fn LinkForm(
                 />
                 <span>{move || if is_private.get() { "🔒 私人书签，仅管理员可见" } else { "🔓 设为私人书签" }}</span>
             </label>
-            <div class="form-actions">
-                <button type="submit" class="primary-btn">
-                    {if is_editing { "保存修改" } else { "添加书签" }}
-                </button>
+            <div class="form-actions edit-actions">
+                {is_editing.then(|| {
+                    let delete_id = editing_id.clone().unwrap_or_default();
+                    let delete_callback = on_delete;
+                    view! {
+                        <button
+                            type="button"
+                            class="danger-btn delete-link-btn"
+                            on:click=move |_| {
+                                let confirmed = window()
+                                    .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
+                                    .unwrap_or(false);
+                                if confirmed {
+                                    if let Some(callback) = delete_callback {
+                                        callback.run(delete_id.clone());
+                                    }
+                                }
+                            }
+                        >
+                            "删除书签"
+                        </button>
+                    }
+                })}
+                <span class="form-actions-spacer"></span>
                 <button type="button" class="ghost-btn" on:click=move |_| on_cancel.run(())>
                     "取消"
+                </button>
+                <button type="submit" class="primary-btn">
+                    {if is_editing { "保存修改" } else { "添加书签" }}
                 </button>
             </div>
         </form>
@@ -932,7 +1075,7 @@ pub fn App() -> impl IntoView {
     let theme = RwSignal::new(initial_theme());
     let active_child_tab = RwSignal::new(None::<String>);
     let collapsed_categories = RwSignal::new(HashSet::<String>::new());
-    let card_menu = RwSignal::new(None::<CardMenuState>);
+    let show_settings = RwSignal::new(false);
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
     let show_categories = RwSignal::new(false);
@@ -1261,6 +1404,8 @@ pub fn App() -> impl IntoView {
             description,
             category_id,
             is_private,
+            icon,
+            icon_type,
         } = input;
         let url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
             raw_url
@@ -1281,6 +1426,8 @@ pub fn App() -> impl IntoView {
                 existing.description = description;
                 existing.category_id = category_id;
                 existing.is_private = Some(is_private);
+                existing.icon = icon.clone();
+                existing.icon_type = Some(icon_type.clone());
             }
         } else {
             let now = js_sys::Date::now() as u64;
@@ -1296,6 +1443,8 @@ pub fn App() -> impl IntoView {
                     created_at: now,
                     pinned: Some(false),
                     is_private: Some(is_private),
+                    icon,
+                    icon_type: Some(icon_type),
                     ..LinkItem::default()
                 },
             );
@@ -1330,39 +1479,13 @@ pub fn App() -> impl IntoView {
         persist(next_links, categories.get_untracked());
     });
 
-    let open_card_menu = Callback::new(move |(link_id, mut x, mut y): (String, i32, i32)| {
-        if let Some(window) = window() {
-            if let Ok(width) = window.inner_width() {
-                let max_x = width.as_f64().unwrap_or(375.0) as i32 - 148;
-                x = x.clamp(8, max_x.max(8));
-            }
-            if let Ok(height) = window.inner_height() {
-                let max_y = height.as_f64().unwrap_or(667.0) as i32 - 104;
-                y = y.clamp(8, max_y.max(8));
-            }
-        }
-        card_menu.set(Some(CardMenuState {
-            link_id,
-            position: CardMenuPosition { x, y },
-        }));
+    let delete_and_close_link = Callback::new(move |id: String| {
+        delete_link.run(id);
+        cancel_form.run(());
     });
 
-    let close_card_menu = Callback::new(move |_: ()| card_menu.set(None));
-
-    let edit_menu_link = Callback::new(move |link_id: String| {
-        card_menu.set(None);
-        start_edit.run(link_id);
-    });
-
-    let delete_menu_link = Callback::new(move |link_id: String| {
-        card_menu.set(None);
-        let confirmed = window()
-            .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
-            .unwrap_or(false);
-        if confirmed {
-            delete_link.run(link_id);
-        }
-    });
+    let open_settings = Callback::new(move |_: ()| show_settings.set(true));
+    let close_settings = Callback::new(move |_: ()| show_settings.set(false));
 
     let select_category = Callback::new(move |category_id: String| {
         if category_id == "all" {
@@ -1523,6 +1646,44 @@ pub fn App() -> impl IntoView {
                         <span class="view-toggle-icon square-icon"></span>
                     </button>
                 </div>
+                <div class="top-action-group">
+                    {move || {
+                        if token.get().is_some() {
+                            view! {
+                                <button
+                                    type="button"
+                                    class="top-icon-btn"
+                                    title="退出登录"
+                                    aria-label="退出登录"
+                                    on:click=move |_| logout.run(())
+                                >
+                                    "⏻"
+                                </button>
+                            }.into_any()
+                        } else {
+                            view! {
+                                <button
+                                    type="button"
+                                    class="top-icon-btn"
+                                    title="管理员登录"
+                                    aria-label="管理员登录"
+                                    on:click=move |_| open_login.run(())
+                                >
+                                    "🔑"
+                                </button>
+                            }.into_any()
+                        }
+                    }}
+                    <button
+                        type="button"
+                        class="top-icon-btn"
+                        title="设置"
+                        aria-label="设置"
+                        on:click=move |_| open_settings.run(())
+                    >
+                        "⚙"
+                    </button>
+                </div>
             </header>
 
             <div class="shell">
@@ -1590,35 +1751,6 @@ pub fn App() -> impl IntoView {
                             }
                         />
                     </nav>
-
-                    <div class="auth-box">
-                        {move || {
-                            if token.get().is_some() {
-                                view! {
-                                    <div class="auth-status">
-                                        <span class="auth-online">"已登录"</span>
-                                        <button type="button" on:click=move |_| logout.run(())>
-                                            "退出"
-                                        </button>
-                                    </div>
-                                }
-                                .into_any()
-                            } else if needs_login.get() {
-                                view! {
-                                    <button
-                                        type="button"
-                                        class="login-open"
-                                        on:click=move |_| open_login.run(())
-                                    >
-                                        "管理员登录"
-                                    </button>
-                                }
-                                .into_any()
-                            } else {
-                                ().into_any()
-                            }
-                        }}
-                    </div>
                 </aside>
 
                 <main class="content">
@@ -1719,7 +1851,7 @@ pub fn App() -> impl IntoView {
                                                     link=link
                                                     view_mode=card_view
                                                     auth_token=token
-                                                    on_context=open_card_menu
+                                                    on_manage=start_edit
                                                 />
                                             }
                                         }
@@ -1775,49 +1907,6 @@ pub fn App() -> impl IntoView {
             </div>
 
             {move || {
-                card_menu.get().map(|menu| {
-                    let edit_id = menu.link_id.clone();
-                    let delete_id = menu.link_id.clone();
-                    view! {
-                        <div
-                            class="card-context-layer"
-                            on:click=move |_| close_card_menu.run(())
-                            on:contextmenu=move |event| {
-                                event.prevent_default();
-                                close_card_menu.run(());
-                            }
-                        >
-                            <div
-                                class="card-context-menu"
-                                role="menu"
-                                style=format!(
-                                    "left:{}px;top:{}px;",
-                                    menu.position.x, menu.position.y
-                                )
-                                on:click=move |event| event.stop_propagation()
-                            >
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    on:click=move |_| edit_menu_link.run(edit_id.clone())
-                                >
-                                    "✎ 编辑"
-                                </button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    class="danger"
-                                    on:click=move |_| delete_menu_link.run(delete_id.clone())
-                                >
-                                    "× 删除"
-                                </button>
-                            </div>
-                        </div>
-                    }
-                })
-            }}
-
-            {move || {
                 show_form.get().then(|| {
                     view! {
                         <div
@@ -1837,7 +1926,151 @@ pub fn App() -> impl IntoView {
                                     initial=editing_link.get()
                                     on_submit=submit_link
                                     on_cancel=cancel_form
+                                    on_delete=Some(delete_and_close_link)
                                 />
+                            </div>
+                        </div>
+                    }
+                })
+            }}
+
+            {move || {
+                show_settings.get().then(|| {
+                    view! {
+                        <div class="modal-backdrop" on:click=move |_| close_settings.run(())>
+                            <div
+                                class="settings-modal"
+                                role="dialog"
+                                aria-modal="true"
+                                aria-label="设置"
+                                on:click=move |event| event.stop_propagation()
+                            >
+                                <div class="modal-head">
+                                    <h2>"设置"</h2>
+                                    <button
+                                        type="button"
+                                        class="modal-close"
+                                        aria-label="关闭设置"
+                                        on:click=move |_| close_settings.run(())
+                                    >
+                                        "×"
+                                    </button>
+                                </div>
+
+                                <section class="settings-section">
+                                    <h3>"外观"</h3>
+                                    <div class="settings-row">
+                                        <div>
+                                            <div class="settings-label">"主题"</div>
+                                            <div class="settings-hint">"选择浅色或深色界面"</div>
+                                        </div>
+                                        <div class="segmented-control">
+                                            <button
+                                                type="button"
+                                                class=move || if theme.get() == "light" { "active" } else { "" }
+                                                on:click=move |_| theme.set("light".to_string())
+                                            >
+                                                "浅色"
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class=move || if theme.get() == "dark" { "active" } else { "" }
+                                                on:click=move |_| theme.set("dark".to_string())
+                                            >
+                                                "深色"
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="settings-row">
+                                        <div>
+                                            <div class="settings-label">"书签卡片"</div>
+                                            <div class="settings-hint">"长方形详情或正方形图标"</div>
+                                        </div>
+                                        <div class="segmented-control">
+                                            <button
+                                                type="button"
+                                                class=move || if card_view.get() == "detailed" { "active" } else { "" }
+                                                on:click=move |_| card_view.set("detailed".to_string())
+                                            >
+                                                "长方形"
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class=move || if card_view.get() == "compact" { "active" } else { "" }
+                                                on:click=move |_| card_view.set("compact".to_string())
+                                            >
+                                                "正方形"
+                                            </button>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="settings-section">
+                                    <h3>"管理员与同步"</h3>
+                                    <div class="settings-row">
+                                        <div>
+                                            <div class="settings-label">
+                                                {move || if token.get().is_some() { "已登录" } else { "未登录" }}
+                                            </div>
+                                            <div class="settings-hint">
+                                                {move || if token.get().is_some() {
+                                                    "书签、分类和私人内容可写入云端 KV"
+                                                } else {
+                                                    "仅可浏览公开书签，修改会暂存本机"
+                                                }}
+                                            </div>
+                                        </div>
+                                        {move || if token.get().is_some() {
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class="ghost-btn"
+                                                    on:click=move |_| {
+                                                        close_settings.run(());
+                                                        logout.run(());
+                                                    }
+                                                >
+                                                    "退出登录"
+                                                </button>
+                                            }.into_any()
+                                        } else {
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class="primary-btn"
+                                                    on:click=move |_| {
+                                                        close_settings.run(());
+                                                        open_login.run(());
+                                                    }
+                                                >
+                                                    "登录"
+                                                </button>
+                                            }.into_any()
+                                        }}
+                                    </div>
+                                    <div class="settings-row">
+                                        <div>
+                                            <div class="settings-label">"云端数据"</div>
+                                            <div class="settings-hint">
+                                                {move || format!(
+                                                    "{} 个书签 · {} 个分类",
+                                                    links.get().len(),
+                                                    categories.get().len()
+                                                )}
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            class="ghost-btn"
+                                            on:click=move |_| {
+                                                close_settings.run(());
+                                                reload.update(|value| *value += 1);
+                                            }
+                                        >
+                                            "重新加载"
+                                        </button>
+                                    </div>
+                                </section>
                             </div>
                         </div>
                     }
