@@ -158,7 +158,7 @@ fn LinkCard(
                 <div class="link-text">
                     <div class="link-title-line">
                         {link.is_private.unwrap_or(false).then(|| view! {
-                            <span class="private-lock" title="私人书签">"🔒"</span>
+                            <span class="private-lock" title="私人书签" aria-hidden="true"></span>
                         })}
                         <span class="link-title">{link.title}</span>
                     </div>
@@ -393,7 +393,7 @@ fn LinkForm(
                     prop:checked=move || is_private.get()
                     on:change=move |ev| is_private.set(event_target_checked(&ev))
                 />
-                <span>{move || if is_private.get() { "🔒 私人书签，仅管理员可见" } else { "🔓 设为私人书签" }}</span>
+                <span>{move || if is_private.get() { "私人书签，仅管理员可见" } else { "设为私人书签" }}</span>
             </label>
             <div class="form-actions edit-actions">
                 {is_editing.then(|| {
@@ -551,7 +551,7 @@ fn CategoryNav(
                 }
                 on:click=move |_| on_select.run(button_id.clone())
             >
-                {locked.then(|| view! { <span class="nav-lock">"🔒"</span> })}
+                {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-label">{label}</span>
                 <span class="nav-count">{count}</span>
             </button>
@@ -940,7 +940,7 @@ fn CategoryManagerModal(
                                                     </select>
                                                 </div>
                                                 <div class="category-edit-line">
-                                                    <span>"🔒"</span>
+                                                    <span class="inline-lock" aria-hidden="true"></span>
                                                     <input
                                                         type="password"
                                                         placeholder=if has_password { "留空保持原密码不变" } else { "分类密码（可选）" }
@@ -981,7 +981,7 @@ fn CategoryManagerModal(
                                             <div class="category-view">
                                                 <div class="category-name">
                                                     {indent.then(|| view! { <span class="child-mark">"└"</span> })}
-                                                    {has_password.then(|| view! { <span>"🔒"</span> })}
+                                                    {has_password.then(|| view! { <span class="inline-lock" aria-hidden="true"></span> })}
                                                     <span>{category.name.clone()}</span>
                                                     <span class="weight-badge">{format!("w:{}", category.weight.unwrap_or(0))}</span>
                                                 </div>
@@ -1030,7 +1030,7 @@ fn CategoryManagerModal(
                         </select>
                     </div>
                     <div class="category-edit-line">
-                        <span>"🔒"</span>
+                        <span class="inline-lock" aria-hidden="true"></span>
                         <input
                             type="password"
                             placeholder="分类密码（可选）"
@@ -1039,7 +1039,7 @@ fn CategoryManagerModal(
                         />
                     </div>
                     <button type="button" class="add-category-btn" on:click=move |_| add_category.run(())>
-                        "+ 添加分类"
+                        "添加分类"
                     </button>
                 </div>
 
@@ -1080,6 +1080,7 @@ pub fn App() -> impl IntoView {
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
     let show_categories = RwSignal::new(false);
+    let mobile_nav_open = RwSignal::new(false);
     let unlock_target = RwSignal::new(None::<Category>);
     let category_tokens = RwSignal::new(api::category_tokens());
     let reload = RwSignal::new(0_u64);
@@ -1667,6 +1668,11 @@ pub fn App() -> impl IntoView {
         active.set(category_id);
     });
 
+    let handle_nav_select = Callback::new(move |category_id: String| {
+        select_category.run(category_id);
+        mobile_nav_open.set(false);
+    });
+
     let toggle_category_collapsed = Callback::new(move |category_id: String| {
         collapsed_categories.update(|collapsed| {
             if collapsed.contains(&category_id) {
@@ -1768,8 +1774,17 @@ pub fn App() -> impl IntoView {
     });
 
     view! {
-        <div class="app">
+        <div class=move || if mobile_nav_open.get() { "app nav-open" } else { "app" }>
             <header class="topbar">
+                <button
+                    type="button"
+                    class="mobile-nav-btn"
+                    aria-label="打开分类抽屉"
+                    aria-controls="mobile-category-drawer"
+                    on:click=move |_| mobile_nav_open.set(true)
+                >
+                    <span aria-hidden="true"></span>
+                </button>
                 <div class="brand">
                     <span class="brand-mark">"F"</span>
                     <span>"F-Nav Rust"</span>
@@ -1842,7 +1857,27 @@ pub fn App() -> impl IntoView {
             </header>
 
             <div class="shell">
-                <aside class="sidebar">
+                <div
+                    class="sidebar-backdrop"
+                    aria-hidden="true"
+                    on:click=move |_| mobile_nav_open.set(false)
+                ></div>
+                <aside
+                    id="mobile-category-drawer"
+                    class=move || if mobile_nav_open.get() { "sidebar mobile-drawer-open" } else { "sidebar" }
+                    aria-label="分类导航"
+                >
+                    <div class="mobile-drawer-head">
+                        <span>"分类"</span>
+                        <button
+                            type="button"
+                            class="drawer-close"
+                            aria-label="关闭分类抽屉"
+                            on:click=move |_| mobile_nav_open.set(false)
+                        >
+                            "×"
+                        </button>
+                    </div>
                     <nav class="nav-list">
                         <button
                             type="button"
@@ -1851,7 +1886,7 @@ pub fn App() -> impl IntoView {
                             } else {
                                 "nav-item"
                             }
-                            on:click=move |_| select_category.run("all".to_string())
+                            on:click=move |_| handle_nav_select.run("all".to_string())
                         >
                             <span>"全部"</span>
                             <span class="nav-count">{move || display_links.get().len()}</span>
@@ -1899,7 +1934,7 @@ pub fn App() -> impl IntoView {
                                         child=child
                                         has_children=has_children
                                         collapsed=collapsed
-                                        on_select=select_category
+                                        on_select=handle_nav_select
                                         on_toggle=toggle_category_collapsed
                                     />
                                 }
@@ -1969,10 +2004,28 @@ pub fn App() -> impl IntoView {
 
                     {move || {
                         if loading.get() && links.get().is_empty() {
+                            let skeleton_count = if card_view.get() == "compact" { 18 } else { 10 };
                             view! {
-                                <div class="state">
-                                    <div class="spinner"></div>
-                                    <div>"正在加载导航数据..."</div>
+                                <div
+                                    class=if card_view.get() == "compact" {
+                                        "grid compact-grid skeleton-grid"
+                                    } else {
+                                        "grid detailed-grid skeleton-grid"
+                                    }
+                                    aria-label="正在加载书签"
+                                >
+                                    {(0..skeleton_count).map(|index| {
+                                        view! {
+                                            <div class="skeleton-card" style=format!("--delay:{}ms", index * 28)>
+                                                <div class="skeleton-icon"></div>
+                                                <div class="skeleton-lines">
+                                                    <div class="skeleton-line title"></div>
+                                                    <div class="skeleton-line desc"></div>
+                                                    <div class="skeleton-line url"></div>
+                                                </div>
+                                            </div>
+                                        }
+                                    }).collect_view()}
                                 </div>
                             }
                             .into_any()
