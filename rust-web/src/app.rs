@@ -35,6 +35,7 @@ struct LinkFormInput {
     description: String,
     category_id: String,
     is_private: bool,
+    pinned: bool,
     icon: Option<String>,
     icon_type: String,
 }
@@ -270,6 +271,12 @@ fn LinkForm(
             .and_then(|link| link.is_private)
             .unwrap_or(false),
     );
+    let is_pinned = RwSignal::new(
+        initial
+            .as_ref()
+            .and_then(|link| link.pinned)
+            .unwrap_or(false),
+    );
     let source = RwSignal::new(
         initial
             .as_ref()
@@ -313,6 +320,7 @@ fn LinkForm(
             description: description.get().trim().to_string(),
             category_id: category_id.get(),
             is_private: is_private.get(),
+            pinned: is_pinned.get(),
             icon,
             icon_type,
         });
@@ -387,14 +395,24 @@ fn LinkForm(
                     }).collect::<Vec<_>>()}
                 </select>
             </div>
-            <label class="private-toggle">
-                <input
-                    type="checkbox"
-                    prop:checked=move || is_private.get()
-                    on:change=move |ev| is_private.set(event_target_checked(&ev))
-                />
-                <span>{move || if is_private.get() { "私人书签，仅管理员可见" } else { "设为私人书签" }}</span>
-            </label>
+            <div class="form-check-row">
+                <label class="check-toggle">
+                    <input
+                        type="checkbox"
+                        prop:checked=move || is_pinned.get()
+                        on:change=move |ev| is_pinned.set(event_target_checked(&ev))
+                    />
+                    <span>{move || if is_pinned.get() { "已置顶到「全部」顶部" } else { "置顶到「全部」顶部" }}</span>
+                </label>
+                <label class="check-toggle private-toggle">
+                    <input
+                        type="checkbox"
+                        prop:checked=move || is_private.get()
+                        on:change=move |ev| is_private.set(event_target_checked(&ev))
+                    />
+                    <span>{move || if is_private.get() { "私人书签，仅管理员可见" } else { "设为私人书签" }}</span>
+                </label>
+            </div>
             <div class="form-actions edit-actions">
                 {is_editing.then(|| {
                     let delete_id = editing_id.clone().unwrap_or_default();
@@ -600,6 +618,20 @@ fn category_weight(category: &Category) -> i64 {
     category.weight.unwrap_or(0)
 }
 
+fn scroll_to_category_section(category_id: &str) {
+    let Some(window) = window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    if let Some(element) =
+        document.get_element_by_id(&format!("category-section-{category_id}"))
+    {
+        element.scroll_into_view();
+    }
+}
+
 fn order_categories(categories: &[Category]) -> Vec<Category> {
     let mut ordered = Vec::with_capacity(categories.len());
     let mut visited = HashSet::new();
@@ -652,6 +684,183 @@ fn order_categories(categories: &[Category]) -> Vec<Category> {
     remaining.sort_by_key(category_weight);
     ordered.extend(remaining);
     ordered
+}
+
+#[component]
+fn BookmarkGrid(
+    #[prop(into)] links: Signal<Vec<LinkItem>>,
+    view_mode: RwSignal<String>,
+    auth_token: RwSignal<Option<String>>,
+    on_manage: Callback<String>,
+) -> impl IntoView {
+    view! {
+        <div class=move || {
+            if view_mode.get() == "compact" {
+                "grid compact-grid"
+            } else {
+                "grid detailed-grid"
+            }
+        }>
+            <For
+                each=move || links.get()
+                key=|link| link.id.clone()
+                children=move |link| {
+                    view! {
+                        <LinkCard
+                            link=link
+                            view_mode=view_mode
+                            auth_token=auth_token
+                            on_manage=on_manage
+                        />
+                    }
+                }
+            />
+        </div>
+    }
+}
+
+#[component]
+fn CategorySection(
+    category: Category,
+    #[prop(into)] all_links: Signal<Vec<LinkItem>>,
+    categories: RwSignal<Vec<Category>>,
+    active_parent: RwSignal<String>,
+    active_child: RwSignal<Option<String>>,
+    view_mode: RwSignal<String>,
+    auth_token: RwSignal<Option<String>>,
+    on_manage: Callback<String>,
+) -> impl IntoView {
+    let parent_id = category.id.clone();
+    let selected_child = Memo::new({
+        let parent_id = parent_id.clone();
+        move |_| {
+            if active_parent.get() == parent_id {
+                active_child.get()
+            } else {
+                None
+            }
+        }
+    });
+
+    let section_links = Signal::derive({
+        let parent_id = parent_id.clone();
+        move || {
+            let category_list = categories.get();
+            let scope = descendant_ids(&parent_id, &category_list);
+            all_links
+                .get()
+                .into_iter()
+                .filter(|link| scope.contains(&link.category_id))
+                .collect::<Vec<_>>()
+        }
+    });
+
+    let child_tabs = Signal::derive({
+        let parent_id = parent_id.clone();
+        move || {
+            let category_list = categories.get();
+            let links = all_links.get();
+            category_list
+                .iter()
+                .filter(|child| child.parent_id.as_deref() == Some(parent_id.as_str()))
+                .filter_map(|child| {
+                    let child_scope = descendant_ids(&child.id, &category_list);
+                    let count = links
+                        .iter()
+                        .filter(|link| child_scope.contains(&link.category_id))
+                        .count();
+                    (count > 0).then(|| (child.clone(), count))
+                })
+                .collect::<Vec<_>>()
+        }
+    });
+
+    let total_count = Signal::derive(move || section_links.get().len());
+    let visible_links = Signal::derive(move || match selected_child.get() {
+        Some(child_id) => {
+            let category_list = categories.get();
+            let scope = descendant_ids(&child_id, &category_list);
+            section_links
+                .get()
+                .into_iter()
+                .filter(|link| scope.contains(&link.category_id))
+                .collect::<Vec<_>>()
+        }
+        None => section_links.get(),
+    });
+
+    let section_id = format!("category-section-{}", category.id);
+    let tabs_parent = parent_id.clone();
+
+    view! {
+        <section class="category-section" id=section_id>
+            <div class="category-section-head">
+                <h2>{category.name.clone()}</h2>
+                <span class="category-section-count">{move || total_count.get()}</span>
+            </div>
+
+            {move || {
+                if child_tabs.get().is_empty() {
+                    return ().into_any();
+                }
+                let all_tab_parent = tabs_parent.clone();
+                let for_parent = tabs_parent.clone();
+                view! {
+                    <div class="subcategory-tabs" role="tablist" aria-label="子分类">
+                        <button
+                            type="button"
+                            role="tab"
+                            class=move || if selected_child.get().is_none() { "active" } else { "" }
+                            on:click=move |_| {
+                                active_parent.set(all_tab_parent.clone());
+                                active_child.set(None);
+                            }
+                        >
+                            <span>"全部"</span>
+                            <span class="subcategory-count">{move || total_count.get()}</span>
+                        </button>
+                        <For
+                            each=move || child_tabs.get()
+                            key=|(child, _)| child.id.clone()
+                            children=move |(child, count)| {
+                                let tab_id = child.id.clone();
+                                let active_tab_id = tab_id.clone();
+                                let tab_parent = for_parent.clone();
+                                view! {
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        class=move || {
+                                            if selected_child.get().as_deref() == Some(active_tab_id.as_str()) {
+                                                "active"
+                                            } else {
+                                                ""
+                                            }
+                                        }
+                                        on:click=move |_| {
+                                            active_parent.set(tab_parent.clone());
+                                            active_child.set(Some(tab_id.clone()));
+                                        }
+                                    >
+                                        <span>{child.name.clone()}</span>
+                                        <span class="subcategory-count">{count}</span>
+                                    </button>
+                                }
+                            }
+                        />
+                    </div>
+                }
+                .into_any()
+            }}
+
+            <BookmarkGrid
+                links=visible_links
+                view_mode=view_mode
+                auth_token=auth_token
+                on_manage=on_manage
+            />
+        </section>
+    }
 }
 
 #[component]
@@ -1365,11 +1574,6 @@ pub fn App() -> impl IntoView {
         }
     });
 
-    Effect::new(move |_| {
-        let _ = active.get();
-        active_child_tab.set(None);
-    });
-
     let display_links = Memo::new(move |_| {
         let is_admin = token.get().is_some();
         let unlocked_tokens = category_tokens.get();
@@ -1400,60 +1604,74 @@ pub fn App() -> impl IntoView {
             .collect::<Vec<_>>()
     });
 
-    let visible_links = Memo::new(move |_| {
-        let category_id = active.get();
+    let is_searching = Memo::new(move |_| !query.get().trim().is_empty());
+
+    let search_links = Memo::new(move |_| {
         let keyword = query.get().trim().to_lowercase();
-        let category_scope = if category_id == "all" {
-            None
-        } else {
-            Some(descendant_ids(&category_id, &categories.get()))
-        };
-        let child_scope = if keyword.is_empty() {
-            active_child_tab
-                .get()
-                .map(|child_id| descendant_ids(&child_id, &categories.get()))
-        } else {
-            None
-        };
+        if keyword.is_empty() {
+            return Vec::new();
+        }
 
         display_links
             .get()
             .into_iter()
             .filter(|link| {
-                let category_matches = match category_scope.as_ref() {
-                    None => true,
-                    Some(ids) => ids.contains(&link.category_id),
-                };
-                let child_matches = match child_scope.as_ref() {
-                    None => true,
-                    Some(ids) => ids.contains(&link.category_id),
-                };
-                let keyword_matches = keyword.is_empty()
-                    || link.title.to_lowercase().contains(&keyword)
+                link.title.to_lowercase().contains(&keyword)
                     || link.url.to_lowercase().contains(&keyword)
                     || link
                         .description
                         .as_deref()
                         .unwrap_or_default()
                         .to_lowercase()
-                        .contains(&keyword);
-                category_matches && child_matches && keyword_matches
+                        .contains(&keyword)
             })
             .collect::<Vec<_>>()
     });
 
-    let active_title = Memo::new(move |_| {
-        let current = active.get();
-        if current == "all" {
-            "全部网站".to_string()
-        } else {
-            categories
-                .get()
-                .into_iter()
-                .find(|category| category.id == current)
-                .map(|category| category.name)
-                .unwrap_or_else(|| "分类".to_string())
-        }
+    let pinned_links = Memo::new(move |_| {
+        let mut pinned = display_links
+            .get()
+            .into_iter()
+            .filter(|link| link.pinned == Some(true))
+            .collect::<Vec<_>>();
+        pinned.sort_by_key(|link| link.pinned_order.unwrap_or(0));
+        pinned
+    });
+
+    let category_sections = Memo::new(move |_| {
+        let ordered_categories = order_categories(&categories.get());
+        let all_links = display_links.get();
+
+        ordered_categories
+            .into_iter()
+            .filter(|category| {
+                category.parent_id.is_none() && !category.is_subcategory.unwrap_or(false)
+            })
+            .filter_map(|category| {
+                let scope = descendant_ids(&category.id, &categories.get());
+                let links = all_links
+                    .iter()
+                    .filter(|link| scope.contains(&link.category_id))
+                    .cloned()
+                    .collect::<Vec<_>>();
+
+                let child_tabs = categories
+                    .get()
+                    .iter()
+                    .filter(|child| child.parent_id.as_deref() == Some(category.id.as_str()))
+                    .filter_map(|child| {
+                        let child_scope = descendant_ids(&child.id, &categories.get());
+                        let count = all_links
+                            .iter()
+                            .filter(|link| child_scope.contains(&link.category_id))
+                            .count();
+                        (count > 0).then(|| (child.clone(), count))
+                    })
+                    .collect::<Vec<_>>();
+
+                (!links.is_empty()).then(|| (category, links, child_tabs))
+            })
+            .collect::<Vec<_>>()
     });
 
     let nav_categories = Memo::new(move |_| order_categories(&categories.get()));
@@ -1470,43 +1688,6 @@ pub fn App() -> impl IntoView {
                     .unwrap_or(true)
             })
             .collect::<Vec<_>>()
-    });
-
-    let child_tabs = Memo::new(move |_| {
-        let parent_id = active.get();
-        if parent_id == "all" || !query.get().trim().is_empty() {
-            return Vec::new();
-        }
-
-        let categories = categories.get();
-        let links = display_links.get();
-        let mut tabs = categories
-            .iter()
-            .filter(|category| category.parent_id.as_deref() == Some(parent_id.as_str()))
-            .filter_map(|category| {
-                let scope = descendant_ids(&category.id, &categories);
-                let count = links
-                    .iter()
-                    .filter(|link| scope.contains(&link.category_id))
-                    .count();
-                (count > 0).then(|| (category.clone(), count))
-            })
-            .collect::<Vec<_>>();
-        tabs.sort_by_key(|(category, _)| category_weight(category));
-        tabs
-    });
-
-    let active_parent_count = Memo::new(move |_| {
-        let category_id = active.get();
-        if category_id == "all" {
-            return display_links.get().len();
-        }
-        let scope = descendant_ids(&category_id, &categories.get());
-        display_links
-            .get()
-            .iter()
-            .filter(|link| scope.contains(&link.category_id))
-            .count()
     });
 
     let editing_link = Memo::new(move |_| {
@@ -1546,6 +1727,7 @@ pub fn App() -> impl IntoView {
             description,
             category_id,
             is_private,
+            pinned,
             icon,
             icon_type,
         } = input;
@@ -1575,6 +1757,14 @@ pub fn App() -> impl IntoView {
         }
 
         let mut next_links = links.get_untracked();
+        let next_pinned_order = next_links
+            .iter()
+            .filter(|link| link.pinned == Some(true))
+            .filter_map(|link| link.pinned_order)
+            .max()
+            .map(|order| order + 1)
+            .unwrap_or(0);
+
         if let Some(id) = edit_id {
             if let Some(existing) = next_links.iter_mut().find(|link| link.id == id) {
                 existing.title = title;
@@ -1582,6 +1772,12 @@ pub fn App() -> impl IntoView {
                 existing.description = description;
                 existing.category_id = category_id;
                 existing.is_private = Some(is_private);
+                existing.pinned = Some(pinned);
+                existing.pinned_order = if pinned {
+                    Some(existing.pinned_order.unwrap_or(next_pinned_order))
+                } else {
+                    None
+                };
                 existing.icon = icon.clone();
                 existing.icon_type = Some(icon_type.clone());
             }
@@ -1597,7 +1793,8 @@ pub fn App() -> impl IntoView {
                     description,
                     category_id,
                     created_at: now,
-                    pinned: Some(false),
+                    pinned: Some(pinned),
+                    pinned_order: pinned.then_some(next_pinned_order),
                     is_private: Some(is_private),
                     icon,
                     icon_type: Some(icon_type),
@@ -1650,17 +1847,29 @@ pub fn App() -> impl IntoView {
     let close_settings = Callback::new(move |_: ()| show_settings.set(false));
 
     let select_category = Callback::new(move |category_id: String| {
+        query.set(String::new());
+
         if category_id == "all" {
             active.set("all".to_string());
+            active_child_tab.set(None);
+            if let Some(window) = window() {
+                window.scroll_to_with_x_and_y(0.0, 0.0);
+            }
             return;
         }
 
-        let is_admin = token.get_untracked().is_some();
-        let protected_category = categories
+        let clicked_category = categories
             .get_untracked()
             .into_iter()
-            .find(|category| category.id == category_id)
-            .filter(category_is_protected);
+            .find(|category| category.id == category_id);
+        let parent_id = clicked_category
+            .as_ref()
+            .and_then(|category| category.parent_id.clone())
+            .filter(|parent_id| !parent_id.is_empty())
+            .unwrap_or_else(|| category_id.clone());
+
+        let is_admin = token.get_untracked().is_some();
+        let protected_category = clicked_category.filter(category_is_protected);
         let unlocked = category_tokens
             .get_untracked()
             .contains_key(&category_id);
@@ -1671,7 +1880,10 @@ pub fn App() -> impl IntoView {
                 return;
             }
         }
-        active.set(category_id);
+
+        active.set(parent_id.clone());
+        active_child_tab.set((parent_id != category_id).then_some(category_id));
+        scroll_to_category_section(&parent_id);
     });
 
     let handle_nav_select = Callback::new(move |category_id: String| {
@@ -1691,6 +1903,7 @@ pub fn App() -> impl IntoView {
 
     let unlock_category = Callback::new(
         move |(category_id, unlock_token, unlocked_links): (String, String, Vec<LinkItem>)| {
+            let target_id = category_id.clone();
             api::save_category_token(&category_id, &unlock_token);
             category_tokens.update(|tokens| {
                 tokens.insert(category_id.clone(), unlock_token);
@@ -1703,13 +1916,23 @@ pub fn App() -> impl IntoView {
                 .collect::<Vec<_>>();
             next_links.extend(unlocked_links);
             links.set(next_links.clone());
+            let all_categories = categories.get_untracked();
             api::write_cache(&CacheData {
                 links: next_links,
-                categories: categories.get_untracked(),
+                categories: all_categories.clone(),
             });
 
+            let parent_id = all_categories
+                .into_iter()
+                .find(|category| category.id == target_id)
+                .and_then(|category| category.parent_id)
+                .filter(|parent_id| !parent_id.is_empty())
+                .unwrap_or_else(|| target_id.clone());
+
             unlock_target.set(None);
-            active.set(category_id);
+            active.set(parent_id.clone());
+            active_child_tab.set((parent_id != target_id).then_some(target_id));
+            scroll_to_category_section(&parent_id);
             reload.update(|value| *value += 1);
         },
     );
@@ -1943,53 +2166,16 @@ pub fn App() -> impl IntoView {
 
                 <main class="content">
                     <div class="section-head">
-                        <h1>{move || active_title.get()}</h1>
-                        <span>{move || format!("{} 条结果", visible_links.get().len())}</span>
+                        <h1>{move || if is_searching.get() { "搜索结果" } else { "全部网站" }}</h1>
+                        <span>{move || {
+                            let count = if is_searching.get() {
+                                search_links.get().len()
+                            } else {
+                                display_links.get().len()
+                            };
+                            format!("{count} 条结果")
+                        }}</span>
                     </div>
-
-                    {move || {
-                        let tabs = child_tabs.get();
-                        if tabs.is_empty() {
-                            return ().into_any();
-                        }
-                        let all_count = active_parent_count.get();
-                        let selected = active_child_tab.get();
-                        view! {
-                            <div class="subcategory-tabs" role="tablist" aria-label="子分类">
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    class=if selected.is_none() { "active" } else { "" }
-                                    on:click=move |_| active_child_tab.set(None)
-                                >
-                                    <span>"全部"</span>
-                                    <span class="subcategory-count">{all_count}</span>
-                                </button>
-                                <For
-                                    each=move || child_tabs.get()
-                                    key=|(category, _)| category.id.clone()
-                                    children=move |(category, count)| {
-                                        let tab_id = category.id.clone();
-                                        let is_active = selected.as_deref() == Some(tab_id.as_str());
-                                        view! {
-                                            <button
-                                                type="button"
-                                                role="tab"
-                                                class=if is_active { "active" } else { "" }
-                                                on:click=move |_| {
-                                                    active_child_tab.set(Some(tab_id.clone()))
-                                                }
-                                            >
-                                                <span>{category.name.clone()}</span>
-                                                <span class="subcategory-count">{count}</span>
-                                            </button>
-                                        }
-                                    }
-                                />
-                            </div>
-                        }
-                        .into_any()
-                    }}
 
                     {move || save_error.get().map(|message| view! {
                         <div class="banner error-banner">
@@ -2037,34 +2223,68 @@ pub fn App() -> impl IntoView {
                                 </div>
                             }
                             .into_any()
-                        } else if visible_links.get().is_empty() {
-                            view! { <div class="state">"当前分类暂无匹配书签"</div> }.into_any()
-                        } else {
-                            view! {
-                                <div class=move || {
-                                    if card_view.get() == "compact" {
-                                        "grid compact-grid"
-                                    } else {
-                                        "grid detailed-grid"
-                                    }
-                                }>
-                                    <For
-                                        each=move || visible_links.get()
-                                        key=|link| link.id.clone()
-                                        children=move |link| {
-                                            view! {
-                                                <LinkCard
-                                                    link=link
-                                                    view_mode=card_view
-                                                    auth_token=token
-                                                    on_manage=start_edit
-                                                />
-                                            }
-                                        }
+                        } else if is_searching.get() {
+                            if search_links.get().is_empty() {
+                                view! { <div class="state">"没有找到匹配的书签"</div> }.into_any()
+                            } else {
+                                view! {
+                                    <BookmarkGrid
+                                        links=search_links
+                                        view_mode=card_view
+                                        auth_token=token
+                                        on_manage=start_edit
                                     />
-                                </div>
+                                }
+                                .into_any()
                             }
-                            .into_any()
+                        } else {
+                            let pinned = pinned_links.get();
+                            let sections = category_sections.get();
+                            if pinned.is_empty() && sections.is_empty() {
+                                view! { <div class="state">"当前还没有可显示的书签"</div> }.into_any()
+                            } else {
+                                view! {
+                                    <div class="category-page">
+                                        {(!pinned.is_empty()).then(|| {
+                                            view! {
+                                                <section class="category-section pinned-section">
+                                                    <div class="category-section-head">
+                                                        <span class="section-pin-icon" aria-hidden="true"></span>
+                                                        <h2>"置顶 / 常用"</h2>
+                                                        <span class="category-section-count">{pinned.len()}</span>
+                                                    </div>
+                                                    <BookmarkGrid
+                                                        links=pinned_links
+                                                        view_mode=card_view
+                                                        auth_token=token
+                                                        on_manage=start_edit
+                                                    />
+                                                </section>
+                                            }
+                                        })}
+
+                                        <For
+                                            each=move || category_sections.get()
+                                            key=|(category, _, _)| category.id.clone()
+                                            children=move |(category, _, _)| {
+                                                view! {
+                                                    <CategorySection
+                                                        category=category
+                                                        all_links=display_links
+                                                        categories=categories
+                                                        active_parent=active
+                                                        active_child=active_child_tab
+                                                        view_mode=card_view
+                                                        auth_token=token
+                                                        on_manage=start_edit
+                                                    />
+                                                }
+                                            }
+                                        />
+                                    </div>
+                                }
+                                .into_any()
+                            }
                         }
                     }}
                 </main>

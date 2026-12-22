@@ -325,6 +325,14 @@ button { cursor: pointer; }
   background: #faf5ff; color: #7e22ce; font-size: 13px; cursor: pointer;
 }
 .private-toggle input { width: 16px; height: 16px; accent-color: #9333ea; }
+.form-check-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.form-check-row .private-toggle { margin: 0; min-width: 0; }
+.form-check-row .check-toggle span { min-width: 0; }
 
 .category-backdrop { z-index: 60; padding: 18px; }
 .category-modal {
@@ -1659,4 +1667,61 @@ button:disabled { opacity: .55; cursor: not-allowed; transform: none !important;
   .settings-row > .ghost-btn {
     width: 100%;
   }
+}
+
+/* 单页分类分区 */
+html { scroll-behavior: smooth; }
+.category-page {
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+}
+.category-section {
+  scroll-margin-top: 84px;
+  min-width: 0;
+}
+.category-section-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 14px;
+}
+.category-section-head h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.25;
+  font-weight: 750;
+  letter-spacing: -.02em;
+  color: var(--text);
+}
+.category-section-count {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-text);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.category-section .subcategory-tabs { margin: 0 0 14px; }
+.pinned-section .category-section-head h2 { color: var(--primary-text); }
+.section-pin-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  background: var(--primary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M8.5 3h7l1.2 6.2L20 12.5V15H4v-2.5l3.3-3.3z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M8.5 3h7l1.2 6.2L20 12.5V15H4v-2.5l3.3-3.3z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+@media (max-width: 760px) {
+  .category-page { gap: 26px; }
+  .category-section { scroll-margin-top: 132px; }
+  .category-section-head { margin-bottom: 11px; }
+  .category-section-head h2 { font-size: 17px; }
+  .category-section .subcategory-tabs { margin-bottom: 11px; }
+  .form-check-row { grid-template-columns: 1fr; }
 }
