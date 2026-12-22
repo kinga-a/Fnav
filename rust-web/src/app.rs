@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use leptos::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 use web_sys::window;
@@ -5,7 +7,15 @@ use web_sys::window;
 use crate::api::{self, SaveError};
 use crate::types::{CacheData, Category, LinkItem};
 
-type LinkFormInput = (Option<String>, String, String, String, String);
+#[derive(Debug, Clone)]
+struct LinkFormInput {
+    id: Option<String>,
+    title: String,
+    url: String,
+    description: String,
+    category_id: String,
+    is_private: bool,
+}
 
 #[component]
 fn LinkCard(
@@ -73,7 +83,12 @@ fn LinkCard(
                     }}
                 </div>
                 <div class="link-text">
-                    <div class="link-title">{link.title}</div>
+                    <div class="link-title-line">
+                        {link.is_private.unwrap_or(false).then(|| view! {
+                            <span class="private-lock" title="私人书签">"🔒"</span>
+                        })}
+                        <span class="link-title">{link.title}</span>
+                    </div>
                     {(!description.is_empty()).then(|| view! {
                         <div class="link-desc">{description.clone()}</div>
                     })}
@@ -107,6 +122,12 @@ fn LinkForm(
             .map(|link| link.category_id.clone())
             .unwrap_or(default_category),
     );
+    let is_private = RwSignal::new(
+        initial
+            .as_ref()
+            .and_then(|link| link.is_private)
+            .unwrap_or(false),
+    );
     let is_editing = editing_id.is_some();
 
     let submit = move |ev: leptos::ev::SubmitEvent| {
@@ -116,13 +137,14 @@ fn LinkForm(
         if title_value.is_empty() || url_value.is_empty() {
             return;
         }
-        on_submit.run((
-            editing_id.clone(),
-            title_value,
-            url_value,
-            description.get().trim().to_string(),
-            category_id.get(),
-        ));
+        on_submit.run(LinkFormInput {
+            id: editing_id.clone(),
+            title: title_value,
+            url: url_value,
+            description: description.get().trim().to_string(),
+            category_id: category_id.get(),
+            is_private: is_private.get(),
+        });
     };
 
     view! {
@@ -162,6 +184,14 @@ fn LinkForm(
                     }).collect::<Vec<_>>()}
                 </select>
             </div>
+            <label class="private-toggle">
+                <input
+                    type="checkbox"
+                    prop:checked=move || is_private.get()
+                    on:change=move |ev| is_private.set(event_target_checked(&ev))
+                />
+                <span>{move || if is_private.get() { "🔒 私人书签，仅管理员可见" } else { "🔓 设为私人书签" }}</span>
+            </label>
             <div class="form-actions">
                 <button type="submit" class="primary-btn">
                     {if is_editing { "保存修改" } else { "添加书签" }}
@@ -266,24 +296,468 @@ fn LoginPanel(
 fn CategoryNav(
     category: Category,
     active: RwSignal<String>,
-    links: Signal<Vec<LinkItem>>,
+    count: usize,
+    locked: bool,
+    on_select: Callback<String>,
 ) -> impl IntoView {
     let id = category.id.clone();
     let label = category.name.clone();
     let button_id = id.clone();
-    let count_id = id.clone();
 
     view! {
         <button
             type="button"
             class=move || if active.get() == id { "nav-item active" } else { "nav-item" }
-            on:click=move |_| active.set(button_id.clone())
+            on:click=move |_| on_select.run(button_id.clone())
         >
-            <span>{label}</span>
-            <span class="nav-count">
-                {move || links.get().iter().filter(|link| link.category_id == count_id).count()}
-            </span>
+            {locked.then(|| view! { <span class="nav-lock">"🔒"</span> })}
+            <span class="nav-label">{label}</span>
+            <span class="nav-count">{count}</span>
         </button>
+    }
+}
+
+fn category_is_protected(category: &Category) -> bool {
+    category.has_password == Some(true)
+        || category
+            .password
+            .as_deref()
+            .is_some_and(|password| !password.trim().is_empty())
+}
+
+fn descendant_ids(category_id: &str, categories: &[Category]) -> HashSet<String> {
+    let mut ids = HashSet::from([category_id.to_string()]);
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for category in categories {
+            if let Some(parent_id) = category.parent_id.as_deref() {
+                if ids.contains(parent_id) && ids.insert(category.id.clone()) {
+                    changed = true;
+                }
+            }
+        }
+    }
+    ids
+}
+
+#[component]
+fn CategoryUnlockModal(
+    category: Category,
+    on_unlock: Callback<(String, String, Vec<LinkItem>)>,
+    on_cancel: Callback<()>,
+) -> impl IntoView {
+    let password = RwSignal::new(String::new());
+    let error = RwSignal::new(None::<String>);
+    let loading = RwSignal::new(false);
+    let category_id = category.id.clone();
+    let category_name = category.name.clone();
+
+    let submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        if loading.get() || password.get().trim().is_empty() {
+            return;
+        }
+        loading.set(true);
+        error.set(None);
+        let id = category_id.clone();
+        let value = password.get();
+
+        spawn_local(async move {
+            match api::unlock_category(&id, value.trim()).await {
+                Ok((links, Some(token))) => {
+                    password.set(String::new());
+                    on_unlock.run((id, token, links));
+                }
+                Ok((_, None)) => {
+                    error.set(Some("服务器未返回分类解锁令牌".to_string()));
+                }
+                Err(message) => error.set(Some(message)),
+            }
+            loading.set(false);
+        });
+    };
+
+    view! {
+        <div class="modal-backdrop" role="presentation">
+            <div class="login-card category-unlock-card">
+                <div class="login-head">
+                    <h3>{format!("解锁「{category_name}」")}</h3>
+                    <button type="button" class="login-close" on:click=move |_| on_cancel.run(())>
+                        "×"
+                    </button>
+                </div>
+                <p class="hint">"该分类受密码保护，请输入分类访问密码。"</p>
+                <form on:submit=submit>
+                    <input
+                        type="password"
+                        placeholder="分类密码"
+                        autocomplete="off"
+                        prop:value=move || password.get()
+                        on:input=move |ev| password.set(event_target_value(&ev))
+                    />
+                    {move || error.get().map(|message| view! { <div class="error">{message}</div> })}
+                    <div class="login-actions">
+                        <button type="submit" disabled=move || loading.get()>
+                            {move || if loading.get() { "验证中..." } else { "解锁" }}
+                        </button>
+                        <button type="button" class="ghost-btn" on:click=move |_| on_cancel.run(())>
+                            "取消"
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn CategoryManagerModal(
+    initial_categories: Vec<Category>,
+    on_save: Callback<Vec<Category>>,
+    on_cancel: Callback<()>,
+) -> impl IntoView {
+    let draft = RwSignal::new(initial_categories);
+    let editing_id = RwSignal::new(None::<String>);
+    let edit_name = RwSignal::new(String::new());
+    let edit_parent = RwSignal::new(String::new());
+    let edit_password = RwSignal::new(String::new());
+    let edit_clear_password = RwSignal::new(false);
+    let edit_weight = RwSignal::new(0_i64);
+
+    let new_name = RwSignal::new(String::new());
+    let new_parent = RwSignal::new(String::new());
+    let new_password = RwSignal::new(String::new());
+
+    let ordered_categories = Memo::new(move |_| {
+        let categories = draft.get();
+        let top_level = categories
+            .iter()
+            .filter(|cat| cat.parent_id.is_none() && !cat.is_subcategory.unwrap_or(false))
+            .cloned()
+            .collect::<Vec<_>>();
+        let mut ordered = Vec::new();
+        for parent in top_level {
+            let children = categories
+                .iter()
+                .filter(|cat| cat.parent_id.as_deref() == Some(parent.id.as_str()))
+                .cloned()
+                .collect::<Vec<_>>();
+            ordered.push(parent);
+            ordered.extend(children);
+        }
+        ordered
+    });
+
+    let parent_options = move |exclude_id: Option<String>| {
+        draft
+            .get()
+            .into_iter()
+            .filter(move |cat| {
+                cat.parent_id.is_none()
+                    && !cat.is_subcategory.unwrap_or(false)
+                    && exclude_id.as_deref() != Some(cat.id.as_str())
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let start_edit = Callback::new(move |category: Category| {
+        editing_id.set(Some(category.id.clone()));
+        edit_name.set(category.name.clone());
+        edit_parent.set(category.parent_id.clone().unwrap_or_default());
+        edit_password.set(String::new());
+        edit_clear_password.set(false);
+        edit_weight.set(category.weight.unwrap_or(0));
+    });
+
+    let cancel_edit = Callback::new(move |_: ()| {
+        editing_id.set(None);
+        edit_password.set(String::new());
+        edit_clear_password.set(false);
+    });
+
+    let save_edit = Callback::new(move |id: String| {
+        let name = edit_name.get().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let parent_id = edit_parent.get();
+        let password = edit_password.get();
+        let clear_password = edit_clear_password.get();
+        let weight = edit_weight.get();
+
+        draft.update(|categories| {
+            if let Some(category) = categories.iter_mut().find(|cat| cat.id == id) {
+                category.name = name;
+                category.parent_id = if parent_id.is_empty() { None } else { Some(parent_id) };
+                category.is_subcategory = Some(!category.parent_id.as_deref().unwrap_or_default().is_empty());
+                category.weight = Some(weight);
+                category.clear_password = Some(clear_password);
+                if clear_password {
+                    category.password = None;
+                    category.has_password = Some(false);
+                } else if !password.trim().is_empty() {
+                    category.password = Some(password.trim().to_string());
+                    category.has_password = Some(true);
+                }
+            }
+        });
+        editing_id.set(None);
+        edit_password.set(String::new());
+        edit_clear_password.set(false);
+    });
+
+    let move_category = Callback::new(move |(id, direction): (String, i32)| {
+        draft.update(|categories| {
+            let Some(index) = categories.iter().position(|cat| cat.id == id) else {
+                return;
+            };
+            let parent_id = categories[index].parent_id.clone();
+            let mut siblings = categories
+                .iter()
+                .enumerate()
+                .filter(|(_, cat)| cat.parent_id == parent_id)
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            siblings.sort_by_key(|index| categories[*index].weight.unwrap_or(0));
+            let Some(position) = siblings.iter().position(|sibling_index| *sibling_index == index) else {
+                return;
+            };
+            let target_position = position as i32 + direction;
+            if target_position < 0 || target_position as usize >= siblings.len() {
+                return;
+            }
+            let target_index = siblings[target_position as usize];
+            let current_weight = categories[index].weight.unwrap_or(0);
+            let target_weight = categories[target_index].weight.unwrap_or(0);
+            categories[index].weight = Some(target_weight);
+            categories[target_index].weight = Some(current_weight);
+        });
+    });
+
+    let delete_category = Callback::new(move |id: String| {
+        let categories = draft.get_untracked();
+        let Some(category) = categories.iter().find(|cat| cat.id == id) else {
+            return;
+        };
+        let ids = descendant_ids(&id, &categories);
+        let confirmed = window()
+            .and_then(|w| {
+                w.confirm_with_message(&format!(
+                    "确定删除「{}」及其子分类吗？其下书签会移动到常用推荐。",
+                    category.name
+                ))
+                .ok()
+            })
+            .unwrap_or(false);
+        if confirmed {
+            draft.update(|categories| categories.retain(|cat| !ids.contains(&cat.id)));
+            if editing_id.get().as_deref() == Some(id.as_str()) {
+                editing_id.set(None);
+            }
+        }
+    });
+
+    let add_category = Callback::new(move |_: ()| {
+        let name = new_name.get().trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        let parent_id = new_parent.get();
+        let password = new_password.get().trim().to_string();
+        let max_weight = draft
+            .get_untracked()
+            .iter()
+            .map(|cat| cat.weight.unwrap_or(0))
+            .max()
+            .unwrap_or(0);
+        let now = js_sys::Date::now() as u64;
+        let random = (js_sys::Math::random() * 1_000_000.0) as u32;
+
+        let has_password = !password.is_empty();
+        let is_subcategory = !parent_id.is_empty();
+        draft.update(|categories| {
+            categories.push(Category {
+                id: format!("{now}-{random}"),
+                name,
+                icon: Some("Folder".to_string()),
+                password: if has_password { Some(password) } else { None },
+                has_password: Some(has_password),
+                parent_id: if is_subcategory { Some(parent_id) } else { None },
+                is_subcategory: Some(is_subcategory),
+                weight: Some(max_weight + 1),
+                ..Category::default()
+            });
+        });
+        new_name.set(String::new());
+        new_parent.set(String::new());
+        new_password.set(String::new());
+    });
+
+    view! {
+        <div class="modal-backdrop category-backdrop" role="presentation">
+            <div class="category-modal" role="dialog" aria-modal="true">
+                <div class="category-modal-head">
+                    <h3>"分类管理"</h3>
+                    <button type="button" class="login-close" on:click=move |_| on_cancel.run(())>"×"</button>
+                </div>
+
+                <div class="category-list">
+                    <For
+                        each=move || ordered_categories.get()
+                        key=|category| category.id.clone()
+                        children=move |category| {
+                            let id = category.id.clone();
+                            let editing_check_id = id.clone();
+                            let is_common = id == "common";
+                            let editing = move || {
+                                editing_id.get().as_deref() == Some(editing_check_id.as_str())
+                            };
+                            let indent = category.parent_id.is_some()
+                                || category.is_subcategory.unwrap_or(false);
+                            let has_password = category_is_protected(&category);
+
+                            view! {
+                                <div class=if indent { "category-row is-child" } else { "category-row" }>
+                                    {move || if editing() {
+                                        let edit_id = id.clone();
+                                        view! {
+                                            <div class="category-edit">
+                                                <div class="category-edit-line">
+                                                    <input
+                                                        class="cat-name-input"
+                                                        prop:value=move || edit_name.get()
+                                                        on:input=move |ev| edit_name.set(event_target_value(&ev))
+                                                    />
+                                                </div>
+                                                <div class="category-edit-line">
+                                                    <label>"父分类"</label>
+                                                    <select
+                                                        prop:value=move || edit_parent.get()
+                                                        on:change=move |ev| edit_parent.set(event_target_value(&ev))
+                                                    >
+                                                        <option value="">"顶级分类"</option>
+                                                        {parent_options(Some(edit_id.clone())).into_iter().map(|parent| {
+                                                            view! { <option value=parent.id>{parent.name}</option> }
+                                                        }).collect::<Vec<_>>()}
+                                                    </select>
+                                                </div>
+                                                <div class="category-edit-line">
+                                                    <span>"🔒"</span>
+                                                    <input
+                                                        type="password"
+                                                        placeholder=if has_password { "留空保持原密码不变" } else { "分类密码（可选）" }
+                                                        disabled=move || edit_clear_password.get()
+                                                        prop:value=move || edit_password.get()
+                                                        on:input=move |ev| edit_password.set(event_target_value(&ev))
+                                                    />
+                                                </div>
+                                                {has_password.then(|| view! {
+                                                    <label class="clear-password">
+                                                        <input
+                                                            type="checkbox"
+                                                            prop:checked=move || edit_clear_password.get()
+                                                            on:change=move |ev| edit_clear_password.set(event_target_checked(&ev))
+                                                        />
+                                                        "移除密码"
+                                                    </label>
+                                                })}
+                                                <div class="category-edit-actions">
+                                                    <span class="weight-label">"排序:"</span>
+                                                    <input
+                                                        class="weight-input"
+                                                        type="number"
+                                                        min="0"
+                                                        prop:value=move || edit_weight.get().to_string()
+                                                        on:input=move |ev| edit_weight.set(event_target_value(&ev).parse().unwrap_or(0))
+                                                    />
+                                                    <span class="weight-hint">"越小越靠前"</span>
+                                                    <button type="button" class="cat-check" on:click=move |_| save_edit.run(edit_id.clone())>"✓"</button>
+                                                    <button type="button" class="cat-cancel" on:click=move |_| cancel_edit.run(())>"×"</button>
+                                                </div>
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        let up_id = id.clone();
+                                        let down_id = id.clone();
+                                        view! {
+                                            <div class="category-view">
+                                                <div class="category-name">
+                                                    {indent.then(|| view! { <span class="child-mark">"└"</span> })}
+                                                    {has_password.then(|| view! { <span>"🔒"</span> })}
+                                                    <span>{category.name.clone()}</span>
+                                                    <span class="weight-badge">{format!("w:{}", category.weight.unwrap_or(0))}</span>
+                                                </div>
+                                                <div class="category-ops">
+                                                    <button type="button" title="上移" on:click=move |_| move_category.run((up_id.clone(), -1))>"↑"</button>
+                                                    <button type="button" title="下移" on:click=move |_| move_category.run((down_id.clone(), 1))>"↓"</button>
+                                                    {(!is_common).then(|| {
+                                                        let edit_category = category.clone();
+                                                        let delete_id = id.clone();
+                                                        view! {
+                                                            <>
+                                                                <button type="button" title="编辑" on:click=move |_| start_edit.run(edit_category.clone())>"✎"</button>
+                                                                <button type="button" class="danger" title="删除" on:click=move |_| delete_category.run(delete_id.clone())>"×"</button>
+                                                            </>
+                                                        }
+                                                    })}
+                                                </div>
+                                            </div>
+                                        }.into_any()
+                                    }}
+                                </div>
+                            }
+                        }
+                    />
+                </div>
+
+                <div class="category-add">
+                    <div class="category-add-title">"新增分类"</div>
+                    <div class="category-edit-line">
+                        <input
+                            placeholder="分类名称"
+                            prop:value=move || new_name.get()
+                            on:input=move |ev| new_name.set(event_target_value(&ev))
+                        />
+                    </div>
+                    <div class="category-edit-line">
+                        <label>"父分类"</label>
+                        <select
+                            prop:value=move || new_parent.get()
+                            on:change=move |ev| new_parent.set(event_target_value(&ev))
+                        >
+                            <option value="">"顶级分类"</option>
+                            {parent_options(None).into_iter().map(|parent| {
+                                view! { <option value=parent.id>{parent.name}</option> }
+                            }).collect::<Vec<_>>()}
+                        </select>
+                    </div>
+                    <div class="category-edit-line">
+                        <span>"🔒"</span>
+                        <input
+                            type="password"
+                            placeholder="分类密码（可选）"
+                            prop:value=move || new_password.get()
+                            on:input=move |ev| new_password.set(event_target_value(&ev))
+                        />
+                    </div>
+                    <button type="button" class="add-category-btn" on:click=move |_| add_category.run(())>
+                        "+ 添加分类"
+                    </button>
+                </div>
+
+                <div class="category-modal-foot">
+                    <button type="button" class="ghost-btn" on:click=move |_| on_cancel.run(())>"取消"</button>
+                    <button
+                        type="button"
+                        class="primary-btn"
+                        on:click=move |_| on_save.run(draft.get_untracked())
+                    >
+                        "保存分类更改"
+                    </button>
+                </div>
+            </div>
+        </div>
     }
 }
 
@@ -303,6 +777,9 @@ pub fn App() -> impl IntoView {
     let query = RwSignal::new(String::new());
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
+    let show_categories = RwSignal::new(false);
+    let unlock_target = RwSignal::new(None::<Category>);
+    let category_tokens = RwSignal::new(api::category_tokens());
     let reload = RwSignal::new(0_u64);
 
     let sync_cloud = move |snapshot: CacheData| {
@@ -369,11 +846,12 @@ pub fn App() -> impl IntoView {
         spawn_local(async move {
             match api::check_auth(&current_token).await {
                 Ok(auth) => {
-                    if auth.requires_auth == Some(true) && auth.token_valid == Some(false) {
+                    let auth_required = auth.requires_auth == Some(true)
+                        && auth.token_valid != Some(true);
+                    if auth_required {
                         if current_token.is_some() {
                             api::clear_token();
                             token.set(None);
-                            return;
                         }
                         needs_login.set(true);
                     }
@@ -387,7 +865,7 @@ pub fn App() -> impl IntoView {
 
             match api::load_storage(&current_token).await {
                 Ok(data) => {
-                    if data.requires_auth == Some(true) && data.token_valid == Some(false) {
+                    if data.requires_auth == Some(true) && data.token_valid != Some(true) {
                         needs_login.set(true);
                     }
 
@@ -417,17 +895,48 @@ pub fn App() -> impl IntoView {
 
     Effect::new(move |_| {
         if token.get().is_some() {
+            show_login.set(false);
             if let Some(snapshot) = pending_snapshot.get_untracked() {
                 sync_cloud(snapshot);
             }
         }
     });
 
+    let display_links = Memo::new(move |_| {
+        let is_admin = token.get().is_some();
+        let unlocked_tokens = category_tokens.get();
+        let category_map = categories
+            .get()
+            .into_iter()
+            .map(|category| (category.id.clone(), category))
+            .collect::<HashMap<_, _>>();
+
+        links
+            .get()
+            .into_iter()
+            .filter(|link| {
+                if !is_admin && link.is_private == Some(true) {
+                    return false;
+                }
+                if !is_admin {
+                    if let Some(category) = category_map.get(&link.category_id) {
+                        if category_is_protected(category)
+                            && !unlocked_tokens.contains_key(&category.id)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                true
+            })
+            .collect::<Vec<_>>()
+    });
+
     let visible_links = Memo::new(move |_| {
         let category_id = active.get();
         let keyword = query.get().trim().to_lowercase();
 
-        links
+        display_links
             .get()
             .into_iter()
             .filter(|link| {
@@ -490,7 +999,14 @@ pub fn App() -> impl IntoView {
     });
 
     let submit_link = Callback::new(move |input: LinkFormInput| {
-        let (edit_id, title, raw_url, description, category_id) = input;
+        let LinkFormInput {
+            id: edit_id,
+            title,
+            url: raw_url,
+            description,
+            category_id,
+            is_private,
+        } = input;
         let url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
             raw_url
         } else {
@@ -509,6 +1025,7 @@ pub fn App() -> impl IntoView {
                 existing.url = url;
                 existing.description = description;
                 existing.category_id = category_id;
+                existing.is_private = Some(is_private);
             }
         } else {
             let now = js_sys::Date::now() as u64;
@@ -523,6 +1040,7 @@ pub fn App() -> impl IntoView {
                     category_id,
                     created_at: now,
                     pinned: Some(false),
+                    is_private: Some(is_private),
                     ..LinkItem::default()
                 },
             );
@@ -552,6 +1070,96 @@ pub fn App() -> impl IntoView {
         persist(next_links, categories.get_untracked());
     });
 
+    let select_category = Callback::new(move |category_id: String| {
+        if category_id == "all" {
+            active.set("all".to_string());
+            return;
+        }
+
+        let is_admin = token.get_untracked().is_some();
+        let protected_category = categories
+            .get_untracked()
+            .into_iter()
+            .find(|category| category.id == category_id)
+            .filter(category_is_protected);
+        let unlocked = category_tokens
+            .get_untracked()
+            .contains_key(&category_id);
+
+        if !is_admin && !unlocked {
+            if let Some(category) = protected_category {
+                unlock_target.set(Some(category));
+                return;
+            }
+        }
+        active.set(category_id);
+    });
+
+    let unlock_category = Callback::new(
+        move |(category_id, unlock_token, unlocked_links): (String, String, Vec<LinkItem>)| {
+            api::save_category_token(&category_id, &unlock_token);
+            category_tokens.update(|tokens| {
+                tokens.insert(category_id.clone(), unlock_token);
+            });
+
+            let mut next_links = links
+                .get_untracked()
+                .into_iter()
+                .filter(|link| link.category_id != category_id)
+                .collect::<Vec<_>>();
+            next_links.extend(unlocked_links);
+            links.set(next_links.clone());
+            api::write_cache(&CacheData {
+                links: next_links,
+                categories: categories.get_untracked(),
+            });
+
+            unlock_target.set(None);
+            active.set(category_id);
+            reload.update(|value| *value += 1);
+        },
+    );
+
+    let save_categories = Callback::new(move |next_categories: Vec<Category>| {
+        let old_ids = categories
+            .get_untracked()
+            .into_iter()
+            .map(|category| category.id)
+            .collect::<HashSet<_>>();
+        let new_ids = next_categories
+            .iter()
+            .map(|category| category.id.clone())
+            .collect::<HashSet<_>>();
+        let removed_ids = old_ids.difference(&new_ids).cloned().collect::<HashSet<_>>();
+
+        let next_links = links
+            .get_untracked()
+            .into_iter()
+            .map(|mut link| {
+                if removed_ids.contains(&link.category_id) {
+                    link.category_id = "common".to_string();
+                }
+                link
+            })
+            .collect::<Vec<_>>();
+
+        persist(next_links, next_categories);
+        show_categories.set(false);
+    });
+
+    let open_category_manager = Callback::new(move |_: ()| {
+        if token.get_untracked().is_some() {
+            show_categories.set(true);
+        } else {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("登录管理员后才能管理分类。".to_string()));
+        }
+    });
+
+    let close_category_manager = Callback::new(move |_: ()| show_categories.set(false));
+    let close_unlock = Callback::new(move |_: ()| unlock_target.set(None));
+
     let retry_sync = move |_| {
         if let Some(snapshot) = pending_snapshot.get_untracked() {
             sync_cloud(snapshot);
@@ -561,10 +1169,20 @@ pub fn App() -> impl IntoView {
     let open_login = Callback::new(move |_: ()| show_login.set(true));
     let cancel_login = Callback::new(move |_: ()| show_login.set(false));
     let logout = Callback::new(move |_: ()| {
+        let public_categories = categories.get_untracked();
+        api::write_cache(&CacheData {
+            links: Vec::new(),
+            categories: public_categories,
+        });
+        links.set(Vec::new());
+        api::clear_category_tokens();
+        category_tokens.set(HashMap::new());
         api::clear_token();
         token.set(None);
+        active.set("all".to_string());
         needs_login.set(true);
         show_login.set(true);
+        reload.update(|value| *value += 1);
     });
 
     view! {
@@ -609,22 +1227,45 @@ pub fn App() -> impl IntoView {
                             } else {
                                 "nav-item"
                             }
-                            on:click=move |_| active.set("all".to_string())
+                            on:click=move |_| select_category.run("all".to_string())
                         >
                             <span>"全部"</span>
-                            <span class="nav-count">{move || links.get().len()}</span>
+                            <span class="nav-count">{move || display_links.get().len()}</span>
                         </button>
 
                         <For
                             each=move || categories.get()
                             key=|category| category.id.clone()
                             children=move |category| {
+                                let count_id = category.id.clone();
+                                let locked = !token.get().is_some()
+                                    && category_is_protected(&category)
+                                    && !category_tokens.get().contains_key(&category.id);
+                                let count = display_links
+                                    .get()
+                                    .iter()
+                                    .filter(|link| link.category_id == count_id)
+                                    .count();
                                 view! {
-                                    <CategoryNav category=category active=active links=links.into() />
+                                    <CategoryNav
+                                        category=category
+                                        active=active
+                                        count=count
+                                        locked=locked
+                                        on_select=select_category
+                                    />
                                 }
                             }
                         />
                     </nav>
+
+                    <button
+                        type="button"
+                        class="manage-categories"
+                        on:click=move |_| open_category_manager.run(())
+                    >
+                        "⚙ 分类管理"
+                    </button>
 
                     <div class="auth-box">
                         {move || {
@@ -736,6 +1377,30 @@ pub fn App() -> impl IntoView {
                                 on_cancel=cancel_login
                             />
                         </div>
+                    }
+                })
+            }}
+
+            {move || {
+                show_categories.get().then(|| {
+                    view! {
+                        <CategoryManagerModal
+                            initial_categories=categories.get_untracked()
+                            on_save=save_categories
+                            on_cancel=close_category_manager
+                        />
+                    }
+                })
+            }}
+
+            {move || {
+                unlock_target.get().map(|category| {
+                    view! {
+                        <CategoryUnlockModal
+                            category=category
+                            on_unlock=unlock_category
+                            on_cancel=close_unlock
+                        />
                     }
                 })
             }}

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use gloo_net::http::{Request, RequestBuilder};
 use wasm_bindgen::JsValue;
 use web_sys::{window, Storage};
@@ -72,24 +74,38 @@ pub fn write_cache(data: &CacheData) {
     }
 }
 
-fn category_tokens_param() -> String {
-    let Some(storage) = local_storage() else {
-        return String::new();
-    };
-    let Ok(Some(raw)) = storage.get_item(CATEGORY_TOKENS_KEY) else {
-        return String::new();
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return String::new();
-    };
-    if value.as_object().is_some_and(|map| !map.is_empty()) {
-        format!(
-            "&categoryTokens={}",
-            js_sys::encode_uri_component(&raw)
-        )
-    } else {
-        String::new()
+pub fn category_tokens() -> HashMap<String, String> {
+    local_storage()
+        .and_then(|storage| storage.get_item(CATEGORY_TOKENS_KEY).ok().flatten())
+        .and_then(|raw| serde_json::from_str::<HashMap<String, String>>(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_category_token(category_id: &str, token: &str) {
+    if let Some(storage) = local_storage() {
+        let mut tokens = category_tokens();
+        tokens.insert(category_id.to_string(), token.to_string());
+        if let Ok(raw) = serde_json::to_string(&tokens) {
+            let _ = storage.set_item(CATEGORY_TOKENS_KEY, &raw);
+        }
     }
+}
+
+pub fn clear_category_tokens() {
+    if let Some(storage) = local_storage() {
+        let _ = storage.remove_item(CATEGORY_TOKENS_KEY);
+    }
+}
+
+fn category_tokens_param() -> String {
+    let tokens = category_tokens();
+    if tokens.is_empty() {
+        return String::new();
+    }
+    let Ok(raw) = serde_json::to_string(&tokens) else {
+        return String::new();
+    };
+    format!("&categoryTokens={}", js_sys::encode_uri_component(&raw))
 }
 
 fn with_auth(request: RequestBuilder, token: &Option<String>) -> RequestBuilder {
@@ -154,6 +170,38 @@ pub async fn load_storage(token: &Option<String>) -> Result<StorageResponse, Str
         .json::<StorageResponse>()
         .await
         .map_err(|e| format!("数据响应解析失败：{e}"))
+}
+
+pub async fn unlock_category(
+    category_id: &str,
+    password: &str,
+) -> Result<(Vec<LinkItem>, Option<String>), String> {
+    let url = format!(
+        "/api/storage?getConfig=links&category={}&catPassword={}",
+        js_sys::encode_uri_component(category_id),
+        js_sys::encode_uri_component(password)
+    );
+    let response = Request::get(&url)
+        .send()
+        .await
+        .map_err(|e| format!("分类解锁网络失败：{e}"))?;
+
+    if response.status() == 403 {
+        return Err("分类密码错误".to_string());
+    }
+    if !response.ok() {
+        return Err(format!("分类解锁失败：HTTP {}", response.status()));
+    }
+
+    let token = response
+        .headers()
+        .get("X-Category-Token")
+        .or_else(|| response.headers().get("x-category-token"));
+    let links = response
+        .json::<Vec<LinkItem>>()
+        .await
+        .map_err(|e| format!("分类书签解析失败：{e}"))?;
+    Ok((links, token))
 }
 
 #[derive(Debug)]
