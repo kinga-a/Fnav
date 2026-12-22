@@ -7,6 +7,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::window;
 
 use crate::api::{self, SaveError};
+use crate::features::{BackupSection, SecuritySection};
 use crate::types::{CacheData, Category, LinkItem};
 
 const CARD_VIEW_KEY: &str = "fnav_card_view";
@@ -1130,6 +1131,74 @@ pub fn App() -> impl IntoView {
         sync_cloud(snapshot);
     };
 
+    let restore_backup = Callback::new(
+        move |(next_links, next_categories): (Vec<LinkItem>, Vec<Category>)| {
+            links.set(next_links.clone());
+            categories.set(next_categories.clone());
+            let snapshot = CacheData {
+                links: next_links.clone(),
+                categories: next_categories.clone(),
+            };
+            api::write_cache(&snapshot);
+            pending_snapshot.set(Some(snapshot));
+            save_error.set(None);
+
+            let Some(auth_token) = token.get() else {
+                needs_login.set(true);
+                show_login.set(true);
+                save_error.set(Some("当前未登录，备份已保存在本机，登录后会自动同步。".to_string()));
+                return;
+            };
+
+            let groups = next_categories
+                .iter()
+                .map(|category| {
+                    let group = next_links
+                        .iter()
+                        .filter(|link| link.category_id == category.id)
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    (category.id.clone(), group)
+                })
+                .collect::<Vec<_>>();
+
+            spawn_local(async move {
+                let mut failed: Option<SaveError> = None;
+                for (category_id, group) in groups {
+                    if let Err(error) =
+                        api::save_category_links(&auth_token, &category_id, &group).await
+                    {
+                        failed = Some(error);
+                        break;
+                    }
+                }
+
+                if failed.is_none() {
+                    if let Err(error) =
+                        api::save_categories(&auth_token, &next_categories).await
+                    {
+                        failed = Some(error);
+                    }
+                }
+
+                match failed {
+                    None => {
+                        pending_snapshot.set(None);
+                        save_error.set(None);
+                    }
+                    Some(SaveError::Unauthorized) => {
+                        api::clear_token();
+                        token.set(None);
+                        needs_login.set(true);
+                        show_login.set(true);
+                        save_error.set(Some(SaveError::Unauthorized.to_string()));
+                    }
+                    Some(error) => save_error.set(Some(error.to_string())),
+                }
+            });
+        },
+    );
+
     let persist_links = move |next_links: Vec<LinkItem>, changed_category_ids: Vec<String>| {
         links.set(next_links.clone());
         let snapshot = CacheData {
@@ -2157,6 +2226,14 @@ pub fn App() -> impl IntoView {
                                         </button>
                                     </div>
                                 </section>
+
+                                <BackupSection
+                                    links=links
+                                    categories=categories
+                                    token=token
+                                    on_restore=restore_backup
+                                />
+                                <SecuritySection token=token />
                             </div>
                         </div>
                     }

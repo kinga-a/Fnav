@@ -293,6 +293,41 @@ pub async fn save_category_links(
     Ok(())
 }
 
+#[derive(Serialize)]
+struct CategoriesSaveRequest<'a> {
+    #[serde(rename = "saveConfig")]
+    save_config: &'static str,
+    categories: &'a [Category],
+}
+
+pub async fn save_categories(token: &str, categories: &[Category]) -> Result<(), SaveError> {
+    let body = CategoriesSaveRequest {
+        save_config: "categories",
+        categories,
+    };
+    let response = Request::post("/api/storage")
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&body)
+        .map_err(|e| SaveError::Network(format!("请求构造失败：{e}")))?
+        .send()
+        .await
+        .map_err(|e| SaveError::Network(e.to_string()))?;
+
+    let status = response.status();
+    if status == 401 {
+        return Err(SaveError::Unauthorized);
+    }
+    if !response.ok() {
+        let text = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "服务器未返回详细信息".to_string());
+        return Err(SaveError::Rejected(status, text));
+    }
+    Ok(())
+}
+
 pub async fn login(password: &str, totp: Option<&str>) -> Result<LoginResponse, String> {
     let body = LoginRequest { password, totp };
     let response = Request::post("/api/auth")

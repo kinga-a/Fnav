@@ -1,5 +1,6 @@
 mod api;
 mod app;
+mod features;
 mod types;
 
 use leptos::prelude::*;

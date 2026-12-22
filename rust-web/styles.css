@@ -158,10 +158,11 @@ button { cursor: pointer; }
 .section-head span { color: var(--muted); font-size: 13px; }
 .grid {
   display: grid; gap: 14px; justify-content: start;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 280px));
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 }
 .link-card {
-  position: relative; min-width: 0; display: flex; align-items: stretch;
+  position: relative; min-width: 0; width: 100%; max-width: 230px;
+  justify-self: start; display: flex; align-items: stretch;
   border: 1px solid var(--line); border-radius: 16px;
   background: var(--panel); color: inherit;
   transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease;
@@ -469,10 +470,17 @@ button { cursor: pointer; }
 .link-card.compact .link-desc,
 .link-card.compact .link-url { display: none; }
 .link-card.compact .link-icon {
-  width: 34px;
-  height: 34px;
-  flex-basis: 34px;
-  border-radius: 10px;
+  width: 35px;
+  height: 35px;
+  flex-basis: 35px;
+  border-radius: 9px;
+}
+.link-card.compact .link-icon img {
+  width: 35px;
+  height: 35px;
+}
+.link-card.compact .link-icon > span {
+  font-size: 15px;
 }
 .link-card.compact .card-actions { top: 3px; right: 3px; }
 
@@ -883,3 +891,93 @@ button { cursor: pointer; }
   border-color: rgba(248, 113, 113, .35);
   color: #fca5a5;
 }
+
+.backup-section { display: flex; flex-direction: column; gap: 14px; }
+.backup-block {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 14px;
+  background: rgba(248, 250, 252, .72);
+}
+.backup-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.backup-actions {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.backup-actions.wrap { flex-wrap: wrap; }
+.backup-actions input,
+.backup-actions select,
+.backup-grid input,
+.totp-box input {
+  width: 100%; min-width: 0; height: 38px; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--text); outline: none;
+}
+.backup-actions input { flex: 1 1 150px; }
+.backup-actions select { flex: 0 0 92px; }
+.backup-actions .primary-btn,
+.backup-actions .ghost-btn { white-space: nowrap; }
+.file-button {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; overflow: hidden; white-space: nowrap;
+}
+.hidden-file {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  opacity: 0; pointer-events: none;
+}
+.webdav-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.webdav-toggle input { width: 16px; height: 16px; accent-color: var(--blue); }
+.webdav-files { display: flex; flex-direction: column; gap: 8px; }
+.webdav-file-row {
+  display: flex; align-items: center; gap: 8px; padding: 9px;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--panel);
+}
+.webdav-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px;
+}
+.webdav-file-row select {
+  height: 30px; border: 1px solid var(--line); border-radius: 8px;
+  background: #fff; color: var(--text); font-size: 12px;
+}
+.webdav-file-row .ghost-btn,
+.webdav-file-row .danger-text-btn { height: 30px; padding: 0 10px; font-size: 12px; }
+.danger-text-btn {
+  border: 1px solid #fecaca; border-radius: 9px; background: #fff; color: #dc2626;
+}
+.backup-msg { padding: 9px 11px; border-radius: 10px; font-size: 12px; line-height: 1.5; }
+.backup-msg.ok { background: #ecfdf5; color: #047857; }
+.backup-msg.error { background: #fef2f2; color: #b91c1c; }
+.totp-box { display: flex; flex-direction: column; gap: 9px; }
+.selectable-code {
+  display: block; padding: 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: #f8fafc; color: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px; word-break: break-all; user-select: all;
+}
+.selectable-code.small { font-size: 10px; color: var(--muted); }
+
+@media (max-width: 640px) {
+  .backup-grid { grid-template-columns: 1fr; }
+  .backup-actions { flex-wrap: wrap; }
+  .backup-actions input,
+  .backup-actions select,
+  .backup-actions .primary-btn,
+  .backup-actions .ghost-btn,
+  .file-button { flex: 1 1 100%; }
+  .webdav-file-row { flex-wrap: wrap; }
+  .webdav-name { flex-basis: 100%; white-space: normal; }
+}
+
+[data-theme="dark"] .backup-block { background: rgba(30, 41, 59, .42); }
+[data-theme="dark"] .backup-actions input,
+[data-theme="dark"] .backup-actions select,
+[data-theme="dark"] .backup-grid input,
+[data-theme="dark"] .totp-box input,
+[data-theme="dark"] .webdav-file-row,
+[data-theme="dark"] .webdav-file-row select,
+[data-theme="dark"] .danger-text-btn {
+  background: #0f172a; border-color: #334155; color: #e2e8f0;
+}
+[data-theme="dark"] .selectable-code { background: #0f172a; border-color: #334155; color: #e2e8f0; }
+[data-theme="dark"] .backup-msg.ok { background: rgba(6, 78, 59, .28); color: #6ee7b7; }
+[data-theme="dark"] .backup-msg.error { background: rgba(127, 29, 29, .28); color: #fca5a5; }
