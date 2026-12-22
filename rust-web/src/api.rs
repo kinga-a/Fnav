@@ -1,0 +1,225 @@
+use gloo_net::http::{Request, RequestBuilder};
+use wasm_bindgen::JsValue;
+use web_sys::{window, Storage};
+
+use crate::types::{
+    CacheData, Category, LinkItem, LoginRequest, LoginResponse, StorageResponse,
+};
+
+pub const AUTH_TOKEN_KEY: &str = "cloudnav_auth_token";
+pub const CACHE_KEY: &str = "cloudnav_data_cache";
+pub const CATEGORY_TOKENS_KEY: &str = "category_unlock_tokens";
+
+pub fn local_storage() -> Option<Storage> {
+    window().and_then(|w| w.local_storage().ok()).flatten()
+}
+
+pub fn get_token() -> Option<String> {
+    local_storage().and_then(|s| s.get_item(AUTH_TOKEN_KEY).ok()).flatten()
+}
+
+pub fn set_token(token: &str) -> Result<(), JsValue> {
+    local_storage()
+        .ok_or_else(|| JsValue::from_str("localStorage unavailable"))?
+        .set_item(AUTH_TOKEN_KEY, token)
+}
+
+pub fn clear_token() {
+    if let Some(storage) = local_storage() {
+        let _ = storage.remove_item(AUTH_TOKEN_KEY);
+    }
+}
+
+pub fn normalize_data(links: &mut Vec<LinkItem>, categories: &mut Vec<Category>) {
+    if !categories.iter().any(|category| category.id == "common") {
+        categories.insert(
+            0,
+            Category {
+                id: "common".to_string(),
+                name: "常用推荐".to_string(),
+                icon: Some("Star".to_string()),
+                ..Category::default()
+            },
+        );
+    }
+
+    let valid_ids = categories
+        .iter()
+        .map(|category| category.id.as_str())
+        .collect::<std::collections::HashSet<_>>();
+
+    for link in links.iter_mut() {
+        let pinned = link.pinned.unwrap_or(false);
+        if !pinned && link.category_id != "common" && !valid_ids.contains(link.category_id.as_str())
+        {
+            link.category_id = "common".to_string();
+        }
+    }
+}
+
+pub fn read_cache() -> Option<CacheData> {
+    let raw = local_storage()?.get_item(CACHE_KEY).ok().flatten()?;
+    let mut data = serde_json::from_str::<CacheData>(&raw).ok()?;
+    normalize_data(&mut data.links, &mut data.categories);
+    Some(data)
+}
+
+pub fn write_cache(data: &CacheData) {
+    if let Some(storage) = local_storage() {
+        if let Ok(raw) = serde_json::to_string(data) {
+            let _ = storage.set_item(CACHE_KEY, &raw);
+        }
+    }
+}
+
+fn category_tokens_param() -> String {
+    let Some(storage) = local_storage() else {
+        return String::new();
+    };
+    let Ok(Some(raw)) = storage.get_item(CATEGORY_TOKENS_KEY) else {
+        return String::new();
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return String::new();
+    };
+    if value.as_object().is_some_and(|map| !map.is_empty()) {
+        format!(
+            "&categoryTokens={}",
+            js_sys::encode_uri_component(&raw)
+        )
+    } else {
+        String::new()
+    }
+}
+
+fn with_auth(request: RequestBuilder, token: &Option<String>) -> RequestBuilder {
+    match token {
+        Some(token) if !token.is_empty() => {
+            request.header("Authorization", &format!("Bearer {token}"))
+        }
+        _ => request,
+    }
+}
+
+pub async fn check_auth(token: &Option<String>) -> Result<StorageResponse, String> {
+    let request = with_auth(
+        Request::get("/api/storage?checkAuth=true"),
+        token,
+    );
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("认证检查网络失败：{e}"))?;
+
+    if response.status() == 401 {
+        return Ok(StorageResponse {
+            requires_auth: Some(true),
+            token_valid: Some(false),
+            ..StorageResponse::default()
+        });
+    }
+    if !response.ok() {
+        return Err(format!("认证检查失败：HTTP {}", response.status()));
+    }
+
+    response
+        .json::<StorageResponse>()
+        .await
+        .map_err(|e| format!("认证响应解析失败：{e}"))
+}
+
+pub async fn load_storage(token: &Option<String>) -> Result<StorageResponse, String> {
+    let url = format!(
+        "/api/storage?getConfig=true&readOnly=true{}",
+        category_tokens_param()
+    );
+    let request = with_auth(Request::get(&url), token);
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("数据加载网络失败：{e}"))?;
+
+    if response.status() == 401 {
+        return Ok(StorageResponse {
+            requires_auth: Some(true),
+            token_valid: Some(false),
+            ..StorageResponse::default()
+        });
+    }
+    if !response.ok() {
+        return Err(format!("数据加载失败：HTTP {}", response.status()));
+    }
+
+    response
+        .json::<StorageResponse>()
+        .await
+        .map_err(|e| format!("数据响应解析失败：{e}"))
+}
+
+#[derive(Debug)]
+pub enum SaveError {
+    Unauthorized,
+    Network(String),
+    Rejected(u16, String),
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unauthorized => write!(f, "登录已失效，请重新登录"),
+            Self::Network(message) => write!(f, "网络异常，修改已保留在本机：{message}"),
+            Self::Rejected(status, message) => {
+                write!(f, "同步被服务器拒绝（HTTP {status}）：{message}")
+            }
+        }
+    }
+}
+
+pub async fn save_snapshot(
+    token: &str,
+    data: &CacheData,
+) -> Result<(), SaveError> {
+    let response = Request::post("/api/storage")
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(data)
+        .map_err(|e| SaveError::Network(format!("请求构造失败：{e}")))?
+        .send()
+        .await
+        .map_err(|e| SaveError::Network(e.to_string()))?;
+
+    let status = response.status();
+    if status == 401 {
+        return Err(SaveError::Unauthorized);
+    }
+    if !response.ok() {
+        let body = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "服务器未返回详细信息".to_string());
+        return Err(SaveError::Rejected(status, body));
+    }
+    Ok(())
+}
+
+pub async fn login(password: &str, totp: Option<&str>) -> Result<LoginResponse, String> {
+    let body = LoginRequest { password, totp };
+    let response = Request::post("/api/auth")
+        .json(&body)
+        .map_err(|e| format!("登录请求构造失败：{e}"))?
+        .send()
+        .await
+        .map_err(|e| format!("登录网络失败：{e}"))?;
+
+    let status = response.status();
+    let data = response
+        .json::<LoginResponse>()
+        .await
+        .unwrap_or_default();
+
+    if response.ok() && data.success == Some(true) && data.token.is_some() {
+        Ok(data)
+    } else {
+        Err(data.error.unwrap_or_else(|| format!("登录失败：HTTP {status}")))
+    }
+}

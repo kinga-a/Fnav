@@ -1,0 +1,22 @@
+[package]
+name = "fnav-rust-web"
+version = "0.1.0"
+edition = "2021"
+description = "F-Nav Rust/WASM UI for EdgeOne Pages"
+
+[dependencies]
+leptos = { version = "0.8.23", features = ["csr"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gloo-net = { version = "0.6", features = ["json", "http"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Storage", "Window"] }
+console_error_panic_hook = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
