@@ -115,6 +115,15 @@ function categoryLinksKey(categoryId) {
   return `links:${categoryId}`;
 }
 
+class StorageWriteError extends Error {
+  constructor(stage, cause) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'StorageWriteError';
+    this.stage = stage;
+    this.cause = cause;
+  }
+}
+
 // 读取所有分类链接（带密码过滤 + 私人书签过滤）
 async function readAllCategoryLinks(kv, categories, unlockedCategories = new Set(), isAdmin = false) {
   if (categories.length === 0) return [];
@@ -137,27 +146,49 @@ async function readAllCategoryLinks(kv, categories, unlockedCategories = new Set
   return linkArrays.flat();
 }
 
-// 保存链接到对应的分类 key
+// 保存链接到对应的分类 key。
+// EdgeOne KV 对短时间并发写/删并不保证稳定，顺序执行并保留明确阶段，便于定位。
 async function saveCategoryLinks(kv, links, categories) {
+  if (!Array.isArray(links)) {
+    throw new StorageWriteError('links-validate', new Error('links must be an array'));
+  }
+
   const grouped = {};
   for (const link of links) {
-    const catId = link.categoryId || 'common';
+    const rawCatId = link && (link.categoryId || link.category_id);
+    const catId = typeof rawCatId === 'string' && rawCatId.trim() ? rawCatId : 'common';
     if (!grouped[catId]) grouped[catId] = [];
     grouped[catId].push(link);
   }
 
-  const writes = Object.entries(grouped).map(([catId, catLinks]) =>
-    kv.put(categoryLinksKey(catId), JSON.stringify(catLinks))
-  );
+  for (const [catId, catLinks] of Object.entries(grouped)) {
+    const key = categoryLinksKey(catId);
+    if (key.length > 512) {
+      throw new StorageWriteError(`links-key-too-long:${catId.slice(0, 32)}`);
+    }
+    let value;
+    try {
+      value = JSON.stringify(catLinks);
+    } catch (cause) {
+      throw new StorageWriteError(`links-stringify:${catId}`, cause);
+    }
+    try {
+      await kv.put(key, value);
+    } catch (cause) {
+      throw new StorageWriteError(`links-put:${catId}`, cause);
+    }
+  }
 
   // [修复] 删除后为空的分类：清掉旧的 KV key，避免旧书签在刷新时“复活”
-  const cleanups = (categories || []).map(async (cat) => {
-    if (!grouped[cat.id]) {
-      await kv.delete(categoryLinksKey(cat.id));
+  for (const cat of categories || []) {
+    const catId = cat && cat.id;
+    if (!catId || grouped[catId]) continue;
+    try {
+      await kv.delete(categoryLinksKey(catId));
+    } catch (cause) {
+      throw new StorageWriteError(`links-delete-empty:${catId}`, cause);
     }
-  });
-
-  await Promise.all([...writes, ...cleanups]);
+  }
 }
 
 export async function onRequest(context) {
@@ -169,10 +200,15 @@ export async function onRequest(context) {
     return new Response(null, { status: 204, headers: corsHeaders });
   }
 
+  let requestStage = 'init';
+  let authenticatedForError = false;
+
   try {
+    requestStage = 'kv-init';
     const kv = getKV(env);
 
     if (request.method === 'GET') {
+      requestStage = 'get-dispatch';
       const checkAuth = url.searchParams.get('checkAuth');
       const getConfig = url.searchParams.get('getConfig');
       const key = url.searchParams.get('key');
@@ -399,8 +435,10 @@ export async function onRequest(context) {
     }
 
     if (request.method === 'POST') {
+      requestStage = 'post-parse-body';
       const body = await request.json();
       const readOnlyOperations = ['favicon'];
+      requestStage = 'post-dispatch';
 
       if (readOnlyOperations.includes(body.operation) || body.saveConfig === 'favicon') {
         if (body.saveConfig === 'favicon') {
@@ -426,18 +464,21 @@ export async function onRequest(context) {
         }
       }
 
+      requestStage = 'post-auth';
       const providedPassword = getAuthToken(request);
       const isAuthenticated = await verifyAuth({
         providedPassword,
         serverPassword: env.PASSWORD,
         kv,
       });
+      authenticatedForError = isAuthenticated;
 
       if (!isAuthenticated) {
         return jsonResponse({ error: '管理操作需要密码验证' }, 401, corsHeaders);
       }
 
       if (body.authOnly) {
+        requestStage = 'post-auth-only-write';
         await kv.put('last_auth_time', Date.now().toString());
         return jsonResponse({ success: true }, 200, corsHeaders);
       }
@@ -448,11 +489,13 @@ export async function onRequest(context) {
       }
 
       if (CONFIG_SECTIONS.includes(body.saveConfig)) {
+        requestStage = `post-config-write:${body.saveConfig}`;
         await kv.put(`config:${body.saveConfig}`, JSON.stringify(body.config));
         return jsonResponse({ success: true }, 200, corsHeaders);
       }
 
       if (body.saveConfig === 'categories') {
+        requestStage = 'post-categories-read-existing';
         const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
         const existingCategories = existingData ? JSON.parse(existingData) : [];
         const existingPasswords = new Map(existingCategories.map(c => [c.id, c.password]));
@@ -467,11 +510,13 @@ export async function onRequest(context) {
           };
         });
 
+        requestStage = 'post-categories-write';
         await kv.put(STORAGE_KEYS.CATEGORIES_CONFIG_KEY, JSON.stringify(mergedCategories));
         return jsonResponse({ success: true }, 200, corsHeaders);
       }
 
       if (body.saveConfig === 'links') {
+        requestStage = 'post-links-save';
         if (body.categoryId) {
           await kv.put(categoryLinksKey(body.categoryId), JSON.stringify(body.links));
         } else {
@@ -483,17 +528,21 @@ export async function onRequest(context) {
       }
 
       if (body.key === STORAGE_KEYS.CONFIG_KEY && body.value) {
+        requestStage = 'post-legacy-config-write';
         await kv.put('config', body.value);
         return jsonResponse({ success: true }, 200, corsHeaders);
       }
 
       if (body.key && body.value && body.key !== STORAGE_KEYS.CONFIG_KEY) {
+        requestStage = 'post-key-value-write';
         await kv.put(body.key, body.value);
         return jsonResponse({ success: true }, 200, corsHeaders);
       }
 
       if (body.links && body.categories) {
+        requestStage = 'post-snapshot-links-save';
         await saveCategoryLinks(kv, body.links, body.categories);
+        requestStage = 'post-snapshot-categories-read';
         const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
         const existingCategories = existingData ? JSON.parse(existingData) : [];
         const existingPasswords = new Map(existingCategories.map(c => [c.id, c.password]));
@@ -508,12 +557,15 @@ export async function onRequest(context) {
           };
         });
 
+        requestStage = 'post-snapshot-categories-write';
         await kv.put(STORAGE_KEYS.CATEGORIES_CONFIG_KEY, JSON.stringify(mergedCategories));
         return jsonResponse({ success: true }, 200, corsHeaders);
       } else if (body.links) {
+        requestStage = 'post-links-only-save';
         await saveCategoryLinks(kv, body.links);
         return jsonResponse({ success: true }, 200, corsHeaders);
       } else if (body.categories) {
+        requestStage = 'post-categories-only-read';
         const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
         const existingCategories = existingData ? JSON.parse(existingData) : [];
         const existingPasswords = new Map(existingCategories.map(c => [c.id, c.password]));
@@ -528,19 +580,32 @@ export async function onRequest(context) {
           };
         });
 
+        requestStage = 'post-categories-only-write';
         await kv.put(STORAGE_KEYS.CATEGORIES_CONFIG_KEY, JSON.stringify(mergedCategories));
         return jsonResponse({ success: true }, 200, corsHeaders);
       }
 
+      requestStage = 'post-invalid-format';
       return jsonResponse({ error: 'Invalid data format' }, 400, corsHeaders);
     }
 
     return jsonResponse({ error: 'Method Not Allowed' }, 405, corsHeaders);
 
   } catch (err) {
-    // [安全] VULN-04：不向客户端泄漏内部异常详情，仅输出请求 ID 便于服务端日志排查
+    // [安全] VULN-04：匿名请求仍只返回请求 ID；已通过管理员鉴权的写入请求返回有限诊断阶段。
     const requestId = crypto.randomUUID();
-    console.error(`Storage API error [${requestId}]:`, err);
-    return jsonResponse({ error: '服务暂时不可用', requestId }, 500, corsHeaders);
+    console.error(`Storage API error [${requestId}] stage=${requestStage}:`, err);
+    const diagnostic = authenticatedForError
+      ? {
+          stage: err?.stage || requestStage,
+          errorType: err?.name || 'Error',
+          errorMessage: err?.message ? String(err.message).slice(0, 300) : undefined,
+        }
+      : {};
+    return jsonResponse({
+      error: '服务暂时不可用',
+      requestId,
+      ...diagnostic,
+    }, 500, corsHeaders);
   }
 }
