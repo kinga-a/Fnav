@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use gloo_net::http::{Request, RequestBuilder};
+use serde::Serialize;
 use wasm_bindgen::JsValue;
 use web_sys::{window, Storage};
 
@@ -246,6 +247,48 @@ pub async fn save_snapshot(
             .await
             .unwrap_or_else(|_| "服务器未返回详细信息".to_string());
         return Err(SaveError::Rejected(status, body));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct CategoryLinksSaveRequest<'a> {
+    #[serde(rename = "saveConfig")]
+    save_config: &'static str,
+    #[serde(rename = "categoryId")]
+    category_id: &'a str,
+    links: &'a [LinkItem],
+}
+
+pub async fn save_category_links(
+    token: &str,
+    category_id: &str,
+    links: &[LinkItem],
+) -> Result<(), SaveError> {
+    let body = CategoryLinksSaveRequest {
+        save_config: "links",
+        category_id,
+        links,
+    };
+    let response = Request::post("/api/storage")
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&body)
+        .map_err(|e| SaveError::Network(format!("请求构造失败：{e}")))?
+        .send()
+        .await
+        .map_err(|e| SaveError::Network(e.to_string()))?;
+
+    let status = response.status();
+    if status == 401 {
+        return Err(SaveError::Unauthorized);
+    }
+    if !response.ok() {
+        let text = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "服务器未返回详细信息".to_string());
+        return Err(SaveError::Rejected(status, text));
     }
     Ok(())
 }

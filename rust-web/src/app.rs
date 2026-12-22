@@ -1130,6 +1130,72 @@ pub fn App() -> impl IntoView {
         sync_cloud(snapshot);
     };
 
+    let persist_links = move |next_links: Vec<LinkItem>, changed_category_ids: Vec<String>| {
+        links.set(next_links.clone());
+        let snapshot = CacheData {
+            links: next_links.clone(),
+            categories: categories.get_untracked(),
+        };
+        api::write_cache(&snapshot);
+        pending_snapshot.set(Some(snapshot));
+        save_error.set(None);
+
+        let Some(auth_token) = token.get() else {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
+            return;
+        };
+        if auth_token.is_empty() {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
+            return;
+        }
+
+        let mut category_ids = changed_category_ids;
+        category_ids.sort();
+        category_ids.dedup();
+        let groups = category_ids
+            .into_iter()
+            .map(|category_id| {
+                let group = next_links
+                    .iter()
+                    .filter(|link| link.category_id == category_id)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                (category_id, group)
+            })
+            .collect::<Vec<_>>();
+
+        spawn_local(async move {
+            let mut failed: Option<SaveError> = None;
+            for (category_id, group) in groups {
+                if let Err(error) =
+                    api::save_category_links(&auth_token, &category_id, &group).await
+                {
+                    failed = Some(error);
+                    break;
+                }
+            }
+
+            match failed {
+                None => {
+                    pending_snapshot.set(None);
+                    save_error.set(None);
+                }
+                Some(SaveError::Unauthorized) => {
+                    api::clear_token();
+                    token.set(None);
+                    needs_login.set(true);
+                    show_login.set(true);
+                    save_error.set(Some(SaveError::Unauthorized.to_string()));
+                }
+                Some(message) => save_error.set(Some(message.to_string())),
+            }
+        });
+    };
+
     Effect::new(move |_| {
         let current_token = token.get();
         let _ = reload.get();
@@ -1418,6 +1484,20 @@ pub fn App() -> impl IntoView {
             Some(description)
         };
 
+        let old_category_id = edit_id.as_ref().and_then(|id| {
+            links
+                .get_untracked()
+                .iter()
+                .find(|link| &link.id == id)
+                .map(|link| link.category_id.clone())
+        });
+        let mut affected_category_ids = vec![category_id.clone()];
+        if let Some(old_category_id) = old_category_id {
+            if old_category_id != category_id {
+                affected_category_ids.push(old_category_id);
+            }
+        }
+
         let mut next_links = links.get_untracked();
         if let Some(id) = edit_id {
             if let Some(existing) = next_links.iter_mut().find(|link| link.id == id) {
@@ -1450,7 +1530,7 @@ pub fn App() -> impl IntoView {
             );
         }
 
-        persist(next_links, categories.get_untracked());
+        persist_links(next_links, affected_category_ids);
         show_form.set(false);
         editing_id.set(None);
     });
@@ -1471,12 +1551,18 @@ pub fn App() -> impl IntoView {
     });
 
     let delete_link = Callback::new(move |id: String| {
+        let category_id = links
+            .get_untracked()
+            .iter()
+            .find(|link| link.id == id)
+            .map(|link| link.category_id.clone())
+            .unwrap_or_else(|| "common".to_string());
         let next_links = links
             .get_untracked()
             .into_iter()
             .filter(|link| link.id != id)
             .collect::<Vec<_>>();
-        persist(next_links, categories.get_untracked());
+        persist_links(next_links, vec![category_id]);
     });
 
     let delete_and_close_link = Callback::new(move |id: String| {
