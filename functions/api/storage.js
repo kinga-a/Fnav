@@ -179,14 +179,16 @@ async function saveCategoryLinks(kv, links, categories) {
     }
   }
 
-  // [修复] 删除后为空的分类：清掉旧的 KV key，避免旧书签在刷新时“复活”
+  // [修复] 删空的分类：用空数组覆盖旧值，避免旧书签刷新复活。
+  // EdgeOne KV 对不存在的 key 执行 delete 可能返回 system_error_111；
+  // 幂等 put('[]') 同时兼容“key 不存在”和“key 中仍有旧数据”两种状态。
   for (const cat of categories || []) {
     const catId = cat && cat.id;
     if (!catId || grouped[catId]) continue;
     try {
-      await kv.delete(categoryLinksKey(catId));
+      await kv.put(categoryLinksKey(catId), '[]');
     } catch (cause) {
-      throw new StorageWriteError(`links-delete-empty:${catId}`, cause);
+      throw new StorageWriteError(`links-clear-empty:${catId}`, cause);
     }
   }
 }
