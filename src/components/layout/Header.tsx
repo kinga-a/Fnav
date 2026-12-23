@@ -331,7 +331,7 @@ export function Header({
             role="group"
             aria-label="书签布局样式"
             data-view-mode={viewMode}
-            className={`fnav-view-toggle ${isMobileSearchOpen || isToolsExpanded ? 'hidden' : 'grid'} grid-cols-2 items-center rounded-full bg-slate-200 p-[3px] dark:bg-slate-700 h-[28px] sm:h-[36px] shrink-0`}
+            className={`fnav-view-toggle ${isMobileSearchOpen || isToolsExpanded ? 'hidden' : ''}`}
           >
             <span className="fnav-view-toggle-indicator" aria-hidden="true" />
             <button
@@ -342,11 +342,7 @@ export function Header({
                 captureCardRects();
                 setViewMode('compact');
               }}
-              className={`relative z-10 flex h-full min-w-[28px] sm:min-w-[40px] items-center justify-center rounded-full px-1.5 sm:px-3 py-1 sm:py-2 text-[10px] sm:text-xs font-medium leading-none cursor-pointer transition-colors duration-200 ${
-                viewMode === 'compact'
-                  ? 'text-blue-600 dark:text-blue-400'
-                  : 'text-slate-600 hover:text-slate-800 dark:text-slate-300 dark:hover:text-slate-100'
-              }`}
+              className={`fnav-view-toggle-button ${viewMode === 'compact' ? 'is-active' : ''}`}
               title="简约版视图"
             ><span className="hidden sm:inline">简约</span><span className="sm:hidden">简</span></button>
             <button
@@ -357,11 +353,7 @@ export function Header({
                 captureCardRects();
                 setViewMode('detailed');
               }}
-              className={`relative z-10 flex h-full min-w-[28px] sm:min-w-[40px] items-center justify-center rounded-full px-1.5 sm:px-3 py-1 sm:py-2 text-[10px] sm:text-xs font-medium leading-none cursor-pointer transition-colors duration-200 ${
-                viewMode === 'detailed'
-                  ? 'text-blue-600 dark:text-blue-400'
-                  : 'text-slate-600 hover:text-slate-800 dark:text-slate-300 dark:hover:text-slate-100'
-              }`}
+              className={`fnav-view-toggle-button ${viewMode === 'detailed' ? 'is-active' : ''}`}
               title="详情版视图"
             ><span className="hidden sm:inline">详情</span><span className="sm:hidden">详</span></button>
           </div>
