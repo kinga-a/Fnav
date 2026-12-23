@@ -18,6 +18,20 @@ interface PendingMorph {
   grids: Map<HTMLElement, DOMRect>;
 }
 
+interface GridMorphTarget {
+  grid: HTMLElement;
+  oldHeight: number;
+  newHeight: number;
+}
+
+interface CardMorphTarget {
+  card: HTMLElement;
+  oldState: CardSnapshot;
+  newRect: DOMRect;
+  endRadius: number;
+  content: HTMLElement | null;
+}
+
 let pending: PendingMorph | null = null;
 let sequence = 0;
 let cleanupTimer: number | null = null;
@@ -165,26 +179,42 @@ export function playCardMorph() {
     return;
   }
 
+  // 先批量读取最终布局，再统一创建 WAAPI，避免“读布局—写动画”交替触发强制同步布局。
+  const gridTargets: GridMorphTarget[] = [];
   snapshot.grids.forEach((oldRect, grid) => {
     if (!grid.isConnected) return;
-    const newRect = grid.getBoundingClientRect();
-    if (newRect.height > 1) {
-      animateGridHeight(grid, oldRect.height, newRect.height);
+    const newHeight = grid.getBoundingClientRect().height;
+    if (newHeight > 1 && Math.abs(oldRect.height - newHeight) >= 2) {
+      gridTargets.push({ grid, oldHeight: oldRect.height, newHeight });
     }
   });
 
+  const cardTargets: CardMorphTarget[] = [];
   snapshot.cards.forEach((oldState, card) => {
     if (!card.isConnected) return;
 
-    const oldRect = oldState.rect;
     const newRect = card.getBoundingClientRect();
     if (newRect.width <= 1 || newRect.height <= 1) return;
 
+    cardTargets.push({
+      card,
+      oldState,
+      newRect,
+      endRadius: radiusOf(card),
+      content: card.querySelector<HTMLElement>(CONTENT_SELECTOR),
+    });
+  });
+
+  gridTargets.forEach(({ grid, oldHeight, newHeight }) => {
+    animateGridHeight(grid, oldHeight, newHeight);
+  });
+
+  cardTargets.forEach(({ card, oldState, newRect, endRadius, content }) => {
+    const oldRect = oldState.rect;
     const deltaX = oldRect.left - newRect.left;
     const deltaY = oldRect.top - newRect.top;
     const scaleX = oldRect.width / newRect.width;
     const scaleY = oldRect.height / newRect.height;
-    const endRadius = radiusOf(card);
 
     const hasSurfaceMotion =
       Math.abs(deltaX) > 0.5
@@ -223,7 +253,6 @@ export function playCardMorph() {
       trackAnimation(cardAnimation);
     }
 
-    const content = card.querySelector<HTMLElement>(CONTENT_SELECTOR);
     if (content) {
       const contentAnimation = content.animate(
         [

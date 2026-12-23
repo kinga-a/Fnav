@@ -255,6 +255,12 @@ html.card-layout-morphing [data-morph-card] {
   will-change: transform;
 }
 
+/* 模糊光斑层在静止时透明度极低，但每张卡都持有 filter/will-change 合成层；
+   形变期间临时跳过它，避免低端设备逐帧重绘模糊层，前景图标和文字不受影响。 */
+html.card-layout-morphing .link-card .icon-bg {
+  visibility: hidden;
+}
+
 /* 只冻结经历过视图切换的同一批卡片，避免移除 morphing 锁后重播 fadeIn；
    后续懒挂载的新分类卡片仍可保留首次入场动画。 */
 html.card-layout-morphed .link-card[data-layout-morph-seen] {
