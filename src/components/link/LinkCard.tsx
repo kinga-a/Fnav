@@ -85,8 +85,10 @@ function LinkCardInner({
   };
 
   const isDetailedView = viewMode === 'detailed';
-  const titleClassName = `min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-slate-800 dark:text-slate-200 text-sm font-medium leading-5 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors ${
-    isDetailedView ? '' : 'w-full text-center'
+  const titleClassName = `min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-slate-800 dark:text-slate-200 font-medium group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors ${
+    isDetailedView
+      ? 'text-sm leading-5'
+      : 'w-full text-center text-[10px] leading-tight'
   }`;
 
   // 同步生成颜色，无需 useEffect + Canvas
