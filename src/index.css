@@ -386,10 +386,22 @@ html.card-layout-morphed .link-card[data-layout-morph-seen] {
 .fnav-sidebar {
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
+    contain: layout paint;
+}
+
+.fnav-sidebar-scroll {
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 
 .fnav-sidebar-overlay {
     will-change: opacity;
+    transform: translateZ(0);
+}
+
+/* iOS Safari 侧栏动画期间跳过背景模糊光斑的重绘；遮罩已压暗背景，视觉差异很小。 */
+html.fnav-sidebar-moving .link-card .icon-bg {
+    visibility: hidden;
 }
 
 @media (max-width: 1023px) {

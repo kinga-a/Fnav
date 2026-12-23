@@ -40,6 +40,23 @@ export function Sidebar({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // iOS Safari 对大面积 filter 层和滚动链更敏感；开合动画期间给背景内容降载，关闭动画结束后恢复。
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.documentElement;
+    let timer: number | undefined;
+
+    if (isOpen || isDragging) {
+      root.classList.add('fnav-sidebar-moving');
+    } else {
+      timer = window.setTimeout(() => root.classList.remove('fnav-sidebar-moving'), 360);
+    }
+
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [isOpen, isDragging]);
+
   const handleCategoryClick = useCallback((cat: Category) => {
     const isLocked = cat.hasPassword && !unlockedCategoryIds.has(cat.id);
     if (isLocked) {
@@ -160,7 +177,7 @@ export function Sidebar({
         </div>
 
         {/* 内容 */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-1 scrollbar-hide">
+        <div className="fnav-sidebar-scroll flex-1 overflow-y-auto p-4 space-y-1 scrollbar-hide">
           {showPinnedWebsites && (
             <button
               onClick={() => {
