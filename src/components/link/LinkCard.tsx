@@ -85,6 +85,9 @@ function LinkCardInner({
   };
 
   const isDetailedView = viewMode === 'detailed';
+  const titleClassName = `min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-slate-800 dark:text-slate-200 text-sm font-medium leading-5 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors ${
+    isDetailedView ? '' : 'w-full text-center'
+  }`;
 
   // 同步生成颜色，无需 useEffect + Canvas
   const fallbackColor = generateColorFromText(link.title);
@@ -255,7 +258,7 @@ function LinkCardInner({
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <h3 className="text-slate-800 dark:text-slate-200 text-sm font-medium overflow-hidden text-ellipsis whitespace-nowrap group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" title={link.title}>
+              <h3 className={titleClassName} title={link.title}>
                 {link.title}
               </h3>
               {link.description && (
@@ -276,7 +279,7 @@ function LinkCardInner({
                 <span className="absolute -top-0.5 -right-0.5 text-[10px] leading-none" title="私人书签">🔒</span>
               )}
             </div>
-            <h3 className="w-full min-w-0 text-slate-800 dark:text-slate-200 text-[10px] font-medium leading-tight overflow-hidden whitespace-nowrap text-ellipsis group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" title={link.title}>
+            <h3 className={titleClassName} title={link.title}>
               {link.title}
             </h3>
           </>
