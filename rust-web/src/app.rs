@@ -2075,22 +2075,37 @@ pub fn App() -> impl IntoView {
                         on:input=move |ev| query.set(event_target_value(&ev))
                     />
                 </div>
-                <div class="view-toggle" role="group" aria-label="书签卡片样式">
+                <div
+                    class=move || {
+                        if card_view.get() == "compact" {
+                            "view-toggle is-card"
+                        } else {
+                            "view-toggle is-list"
+                        }
+                    }
+                    role="group"
+                    aria-label="书签布局样式"
+                >
+                    <span class="view-toggle-indicator" aria-hidden="true"></span>
                     <button
                         type="button"
-                        title="长方形卡片"
+                        title="List view：长方形列表卡片"
+                        aria-label="List view，长方形列表卡片"
+                        aria-pressed=move || card_view.get() == "detailed"
                         class=move || if card_view.get() == "detailed" { "active" } else { "" }
                         on:click=move |_| card_view.set("detailed".to_string())
                     >
-                        <span class="view-toggle-icon rect-icon"></span>
+                        "列表"
                     </button>
                     <button
                         type="button"
-                        title="正方形图标"
+                        title="Card view：正方形图标卡片"
+                        aria-label="Card view，正方形图标卡片"
+                        aria-pressed=move || card_view.get() == "compact"
                         class=move || if card_view.get() == "compact" { "active" } else { "" }
                         on:click=move |_| card_view.set("compact".to_string())
                     >
-                        <span class="view-toggle-icon square-icon"></span>
+                        "卡片"
                     </button>
                 </div>
                 <div class="top-action-group">
@@ -2451,8 +2466,8 @@ pub fn App() -> impl IntoView {
                                     </div>
                                     <div class="settings-row">
                                         <div>
-                                            <div class="settings-label">"书签卡片"</div>
-                                            <div class="settings-hint">"长方形详情或正方形图标"</div>
+                                            <div class="settings-label">"书签布局"</div>
+                                            <div class="settings-hint">"List 列表卡片或 Card 图标卡片"</div>
                                         </div>
                                         <div class="segmented-control">
                                             <button
@@ -2460,14 +2475,14 @@ pub fn App() -> impl IntoView {
                                                 class=move || if card_view.get() == "detailed" { "active" } else { "" }
                                                 on:click=move |_| card_view.set("detailed".to_string())
                                             >
-                                                "长方形"
+                                                "List 列表"
                                             </button>
                                             <button
                                                 type="button"
                                                 class=move || if card_view.get() == "compact" { "active" } else { "" }
                                                 on:click=move |_| card_view.set("compact".to_string())
                                             >
-                                                "正方形"
+                                                "Card 卡片"
                                             </button>
                                         </div>
                                     </div>

@@ -1015,6 +1015,7 @@ button { cursor: pointer; }
   --i-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'/%3E%3C/svg%3E");
   --i-power: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E");
   --i-key: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4'/%3E%3Cpath d='m11 12 9-9'/%3E%3Cpath d='m16 7 2 2'/%3E%3Cpath d='m14 9 2 2'/%3E%3C/svg%3E");
+  --i-user: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M4.5 20.5c.8-3.8 3.8-5.8 7.5-5.8s6.7 2 7.5 5.8'/%3E%3C/svg%3E");
   --i-moon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'/%3E%3C/svg%3E");
   --i-sun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'/%3E%3C/svg%3E");
   --i-lock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E");
@@ -1087,7 +1088,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
   -webkit-mask-size: contain; mask-size: contain;
 }
-.top-action-group [title="管理员登录"]::before { -webkit-mask-image: var(--i-key); mask-image: var(--i-key); }
+.top-action-group [title="管理员登录"]::before { -webkit-mask-image: var(--i-user); mask-image: var(--i-user); }
 .top-action-group [title="退出登录"]::before { -webkit-mask-image: var(--i-power); mask-image: var(--i-power); }
 .top-action-group [title="设置"]::before { -webkit-mask-image: var(--i-gear); mask-image: var(--i-gear); }
 
@@ -1788,4 +1789,151 @@ html { scroll-behavior: smooth; }
   .category-section-head h2 { font-size: 17px; }
   .category-section .subcategory-tabs { margin-bottom: 11px; }
   .form-check-row { grid-template-columns: 1fr; }
+}
+
+/* 手机端顶栏：第一行放置导航、视图切换和账户操作，搜索框独占第二行。 */
+@media (max-width: 760px) {
+  .topbar {
+    gap: 10px 8px;
+    padding: 10px 12px;
+  }
+  .mobile-nav-btn {
+    order: 1;
+    width: 38px;
+    height: 38px;
+  }
+  .brand { order: 2; }
+  .view-toggle {
+    order: 3;
+    margin-left: auto;
+    padding: 2px;
+  }
+  .view-toggle button {
+    width: 34px;
+    height: 34px;
+  }
+  .top-action-group {
+    order: 4;
+    gap: 6px;
+  }
+  .top-action-group .top-icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .search {
+    order: 5;
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 360px) {
+  .topbar {
+    gap: 9px 6px;
+    padding-inline: 10px;
+  }
+  .brand-mark {
+    width: 30px;
+    height: 30px;
+  }
+  .mobile-nav-btn,
+  .top-action-group .top-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+/* List / Card 布局切换：滑动指示器参考 collection-layout-morph。 */
+.view-toggle {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #f1f5f9;
+}
+.view-toggle-indicator {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc((100% - 8px) / 2);
+  height: calc(100% - 6px);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 5px rgba(15, 23, 42, .14);
+  pointer-events: none;
+  transform: translateX(0);
+  transition: transform .32s cubic-bezier(.22, 1, .36, 1);
+}
+.view-toggle.is-card .view-toggle-indicator {
+  transform: translateX(calc(100% + 2px));
+}
+.view-toggle button {
+  position: relative;
+  z-index: 1;
+  width: auto;
+  min-width: 58px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.view-toggle button:hover {
+  background: transparent;
+  color: var(--blue);
+  transform: none;
+  box-shadow: none;
+}
+.view-toggle button.active {
+  background: transparent;
+  box-shadow: none;
+  color: var(--blue);
+}
+[data-theme="dark"] .view-toggle {
+  background: #0f172a;
+  border-color: #334155;
+}
+[data-theme="dark"] .view-toggle-indicator {
+  background: #1e293b;
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, .18);
+}
+[data-theme="dark"] .view-toggle button.active {
+  color: #93c5fd;
+}
+
+@media (max-width: 760px) {
+  .view-toggle button {
+    min-width: 52px;
+    height: 32px;
+    padding: 0 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .view-toggle button {
+    min-width: 48px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+}
+
+/* FLIP 动画期间关闭旧的入场/尺寸过渡，避免测量到中间布局。 */
+html.fnav-layout-morphing .grid .link-card,
+html.fnav-layout-morphing .grid .link-main,
+html.fnav-layout-morphing .grid .link-icon {
+  animation: none !important;
+  transition: none !important;
+  will-change: transform;
+}
+
+/* Once the user switches layout, do not replay the initial grid enter
+   keyframes when the morph suppression class is removed. */
+html.fnav-view-morphed .grid .link-card {
+  animation: none !important;
 }
