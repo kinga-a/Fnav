@@ -231,8 +231,7 @@ html.dark body {
 }
 
 .link-card {
-  animation: fadeIn 0.3s ease-out forwards;
-  opacity: 0;
+  animation: fadeIn 0.3s ease-out both;
 }
 
 .link-card:nth-child(1) { animation-delay: 0ms; }
@@ -243,10 +242,44 @@ html.dark body {
 .link-card:nth-child(6) { animation-delay: 150ms; }
 .link-card:nth-child(n+7) { animation-delay: 180ms; }
 
-.link-card.card-morphing {
+/* 视图切换形变：动画期间统一接管卡片、内容、图标和网格，避免 CSS transition 抢动画。 */
+html.card-layout-morphing .link-card,
+html.card-layout-morphing .link-card *,
+html.card-layout-morphing .grid {
   transition: none !important;
+  animation: none !important;
+}
+
+html.card-layout-morphing [data-morph-card] {
   z-index: 12;
   will-change: transform;
+}
+
+/* 只冻结经历过视图切换的同一批卡片，避免移除 morphing 锁后重播 fadeIn；
+   后续懒挂载的新分类卡片仍可保留首次入场动画。 */
+html.card-layout-morphed .link-card[data-layout-morph-seen] {
+  animation: none !important;
+}
+
+/* 顶部简约/详情滑动指示器 */
+.fnav-view-toggle {
+  gap: 2px;
+}
+
+.fnav-view-toggle-indicator {
+  width: calc(50% - 4px);
+  transform: translateX(0);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fnav-view-toggle[data-view-mode="detailed"] .fnav-view-toggle-indicator {
+  transform: translateX(calc(100% + 2px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fnav-view-toggle-indicator {
+    transition: none;
+  }
 }
 
 /* Custom scrollbar for sidebar */

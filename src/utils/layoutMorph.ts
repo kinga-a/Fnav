@@ -1,85 +1,271 @@
-const CARD_ATTR = 'data-morph-card';
-const MORPH_CLASS = 'card-morphing';
-const MORPH_ANIMATION_ID = 'card-morph';
-const DURATION = 460;
-const MAX_STAGGER = 80;
+const CARD_SELECTOR = '[data-morph-card]';
+const GRID_SELECTOR = '.grid';
+const CONTENT_SELECTOR = '.link-main, .icon-main';
+const MORPHING_CLASS = 'card-layout-morphing';
+const MORPHED_CLASS = 'card-layout-morphed';
+const DURATION = 520;
+const EASING = 'cubic-bezier(.22, 1, .36, 1)';
 
-let capturedRects: Map<string, DOMRect> | null = null;
+interface CardSnapshot {
+  rect: DOMRect;
+  radius: number;
+}
+
+interface PendingMorph {
+  token: number;
+  reduced: boolean;
+  cards: Map<HTMLElement, CardSnapshot>;
+  grids: Map<HTMLElement, DOMRect>;
+}
+
+let pending: PendingMorph | null = null;
+let sequence = 0;
+let cleanupTimer: number | null = null;
+let fallbackTimer: number | null = null;
+const activeAnimations = new Set<Animation>();
 
 function prefersReducedMotion() {
   return typeof window !== 'undefined'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function radiusOf(element: HTMLElement) {
+  const value = Number.parseFloat(getComputedStyle(element).borderTopLeftRadius);
+  return Number.isFinite(value) ? value : 16;
+}
+
+function gridOf(card: HTMLElement) {
+  return card.closest<HTMLElement>(GRID_SELECTOR);
+}
+
+function trackAnimation(animation: Animation) {
+  // 已 finish 但仍处于 fill: both 的动画也必须保留句柄，
+  // 收尾或下一次切换时统一 cancel，避免 getAnimations() 残留。
+  activeAnimations.add(animation);
+  return animation;
+}
+
+function clearTimers() {
+  if (cleanupTimer !== null) {
+    window.clearTimeout(cleanupTimer);
+    cleanupTimer = null;
+  }
+  if (fallbackTimer !== null) {
+    window.clearTimeout(fallbackTimer);
+    fallbackTimer = null;
+  }
+}
+
+function cancelTrackedAnimations() {
+  activeAnimations.forEach((animation) => {
+    try {
+      animation.cancel();
+    } catch {
+      // 动画可能已经结束或节点已卸载，cancel 是幂等清理。
+    }
+  });
+  activeAnimations.clear();
+}
+
+function removeMorphingClass() {
+  if (typeof document !== 'undefined') {
+    document.documentElement.classList.remove(MORPHING_CLASS);
+  }
+}
+
+/**
+ * 在 React 提交新视图前缓存当前已挂载卡片及其网格。
+ * 快速连续切换时先读取正在运行的动画视觉矩形，再取消旧动画，
+ * 这样下一段 FLIP 会从用户当前看到的位置继续。
+ */
 export function captureCardRects() {
   if (typeof document === 'undefined') return;
 
-  document.querySelectorAll<HTMLElement>(`.${MORPH_CLASS}`).forEach((node) => {
-    node.getAnimations()
-      .filter((animation) => animation.id === MORPH_ANIMATION_ID)
-      .forEach((animation) => animation.cancel());
-    node.classList.remove(MORPH_CLASS);
-  });
+  clearTimers();
 
-  const rects = new Map<string, DOMRect>();
-  document.querySelectorAll<HTMLElement>(`[${CARD_ATTR}]`).forEach((node) => {
-    const id = node.getAttribute(CARD_ATTR);
-    if (!id) return;
-    const rect = node.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) rects.set(id, rect);
-  });
-  capturedRects = rects;
+  const root = document.documentElement;
+  const reduced = prefersReducedMotion();
+  const cards = new Map<HTMLElement, CardSnapshot>();
+  const grids = new Map<HTMLElement, DOMRect>();
+
+  if (!reduced) {
+    document.querySelectorAll<HTMLElement>(CARD_SELECTOR).forEach((card) => {
+      if (!card.isConnected) return;
+
+      const rect = card.getBoundingClientRect();
+      if (rect.width <= 1 || rect.height <= 1) return;
+
+      cards.set(card, { rect, radius: radiusOf(card) });
+      card.dataset.layoutMorphSeen = 'true';
+
+      const grid = gridOf(card);
+      if (grid && !grids.has(grid) && grid.querySelector(CARD_SELECTOR)) {
+        const gridRect = grid.getBoundingClientRect();
+        if (gridRect.height > 1) grids.set(grid, gridRect);
+      }
+    });
+  }
+
+  cancelTrackedAnimations();
+
+  sequence += 1;
+  pending = { token: sequence, reduced, cards, grids };
+
+  // 首次由用户触发视图切换后，避免移除动画锁时重播卡片入场动画。
+  root.classList.add(MORPHED_CLASS);
+  root.classList.add(MORPHING_CLASS);
+
+  // 正常情况下 useLayoutEffect 会在 React commit 后立即播放；
+  // 若调用方状态未变化或提交异常，也不能把全局锁永久留下。
+  fallbackTimer = window.setTimeout(() => {
+    if (pending?.token === sequence) pending = null;
+    fallbackTimer = null;
+    removeMorphingClass();
+  }, 700);
 }
 
+function animateGridHeight(grid: HTMLElement, oldHeight: number, newHeight: number) {
+  if (Math.abs(oldHeight - newHeight) < 2) return;
+
+  const animation = grid.animate(
+    [
+      { height: `${oldHeight}px` },
+      { height: `${newHeight}px` },
+    ],
+    { duration: DURATION, easing: EASING, fill: 'both' },
+  );
+  trackAnimation(animation);
+}
+
+/**
+ * React 提交 compact/detailed 后，在 useLayoutEffect 中调用。
+ * 同一 keyed DOM 节点通过 Map 命中，只处理当前仍挂载且有有效尺寸的卡片。
+ */
 export function playCardMorph() {
-  const before = capturedRects;
-  capturedRects = null;
-  if (!before || before.size === 0 || prefersReducedMotion()) return;
+  if (typeof document === 'undefined') return;
 
-  const viewportHeight = window.innerHeight;
-  let index = 0;
+  if (fallbackTimer !== null) {
+    window.clearTimeout(fallbackTimer);
+    fallbackTimer = null;
+  }
 
-  document.querySelectorAll<HTMLElement>(`[${CARD_ATTR}]`).forEach((node) => {
-    const id = node.getAttribute(CARD_ATTR);
-    if (!id) return;
-    const from = before.get(id);
-    if (!from) return;
+  const snapshot = pending;
+  pending = null;
+  const root = document.documentElement;
 
-    const to = node.getBoundingClientRect();
-    if (to.width === 0 || to.height === 0) return;
-    if (to.bottom < -120 || to.top > viewportHeight + 120) return;
+  if (!snapshot) {
+    removeMorphingClass();
+    return;
+  }
 
-    const dx = from.left - to.left;
-    const dy = from.top - to.top;
-    const scaleX = from.width / to.width;
-    const scaleY = from.height / to.height;
-    const unchanged = Math.abs(dx) < 1 && Math.abs(dy) < 1
-      && Math.abs(scaleX - 1) < 0.02 && Math.abs(scaleY - 1) < 0.02;
-    if (unchanged) return;
+  root.classList.add(MORPHED_CLASS);
 
-    const delay = Math.min(index * 8, MAX_STAGGER);
-    index += 1;
+  if (snapshot.reduced || prefersReducedMotion() || snapshot.cards.size === 0) {
+    removeMorphingClass();
+    return;
+  }
 
-    node.classList.add(MORPH_CLASS);
-    const animation = node.animate(
-      [
-        {
-          transform: `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY})`,
-          transformOrigin: 'top left',
-        },
-        { transform: 'translate(0px, 0px) scale(1, 1)', transformOrigin: 'top left' },
-      ],
-      {
-        duration: DURATION,
-        delay,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-        fill: 'backwards',
-      },
-    );
-
-    animation.id = MORPH_ANIMATION_ID;
-    const cleanup = () => node.classList.remove(MORPH_CLASS);
-    animation.onfinish = cleanup;
-    animation.oncancel = cleanup;
+  snapshot.grids.forEach((oldRect, grid) => {
+    if (!grid.isConnected) return;
+    const newRect = grid.getBoundingClientRect();
+    if (newRect.height > 1) {
+      animateGridHeight(grid, oldRect.height, newRect.height);
+    }
   });
+
+  snapshot.cards.forEach((oldState, card) => {
+    if (!card.isConnected) return;
+
+    const oldRect = oldState.rect;
+    const newRect = card.getBoundingClientRect();
+    if (newRect.width <= 1 || newRect.height <= 1) return;
+
+    const deltaX = oldRect.left - newRect.left;
+    const deltaY = oldRect.top - newRect.top;
+    const scaleX = oldRect.width / newRect.width;
+    const scaleY = oldRect.height / newRect.height;
+    const endRadius = radiusOf(card);
+
+    const hasSurfaceMotion =
+      Math.abs(deltaX) > 0.5
+      || Math.abs(deltaY) > 0.5
+      || Math.abs(scaleX - 1) > 0.01
+      || Math.abs(scaleY - 1) > 0.01
+      || Math.abs(oldState.radius - endRadius) > 0.5;
+
+    if (hasSurfaceMotion) {
+      // 起始圆角位于未缩放的局部坐标系中，需要按缩放比反算。
+      const startHorizontalRadius = `${oldState.radius / scaleX}px`;
+      const startVerticalRadius = `${oldState.radius / scaleY}px`;
+      const endRadiusValue = `${endRadius}px`;
+
+      const cardAnimation = card.animate(
+        [
+          {
+            transform: `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`,
+            borderTopLeftRadius: `${startHorizontalRadius} ${startVerticalRadius}`,
+            borderTopRightRadius: `${startHorizontalRadius} ${startVerticalRadius}`,
+            borderBottomLeftRadius: `${startHorizontalRadius} ${startVerticalRadius}`,
+            borderBottomRightRadius: `${startHorizontalRadius} ${startVerticalRadius}`,
+            offset: 0,
+          },
+          {
+            transform: 'translate(0px, 0px) scale(1, 1)',
+            borderTopLeftRadius: endRadiusValue,
+            borderTopRightRadius: endRadiusValue,
+            borderBottomLeftRadius: endRadiusValue,
+            borderBottomRightRadius: endRadiusValue,
+            offset: 1,
+          },
+        ],
+        { duration: DURATION, easing: EASING, fill: 'both' },
+      );
+      trackAnimation(cardAnimation);
+    }
+
+    const content = card.querySelector<HTMLElement>(CONTENT_SELECTOR);
+    if (content) {
+      const contentAnimation = content.animate(
+        [
+          {
+            opacity: 0,
+            transform: 'translateY(3px) scale(.985)',
+            offset: 0,
+          },
+          {
+            opacity: 0,
+            transform: 'translateY(0) scale(1)',
+            offset: 0.34,
+          },
+          {
+            opacity: 1,
+            transform: 'translateY(0) scale(1)',
+            offset: 1,
+          },
+        ],
+        { duration: DURATION, easing: 'linear', fill: 'both' },
+      );
+      trackAnimation(contentAnimation);
+    }
+  });
+
+  cleanupTimer = window.setTimeout(() => {
+    cleanupTimer = null;
+    cancelTrackedAnimations();
+    removeMorphingClass();
+  }, DURATION + 80);
+}
+
+/** dnd-kit 开始拖拽或外部需要打断形变时调用，避免 WAAPI transform 与拖拽 transform 冲突。 */
+export function cancelCardMorph() {
+  if (typeof window === 'undefined') return;
+
+  clearTimers();
+  pending = null;
+  cancelTrackedAnimations();
+  removeMorphingClass();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', cancelCardMorph);
 }
