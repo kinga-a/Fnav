@@ -14,7 +14,6 @@ interface SidebarProps {
   onOpenCatManager: () => void;
   onOpenBackup: () => void;
   onUnlockCategory: (cat: Category) => void;
-  dragOffset?: number;
   isDragging?: boolean;
 }
 
@@ -24,7 +23,6 @@ export function Sidebar({
   activeCategoryId,
   onOpenCatManager,
   onUnlockCategory,
-  dragOffset = 0,
   isDragging = false,
 }: SidebarProps) {
   const { categoryTree, expandedCategories, toggleExpand, unlockedCategoryIds } = useCategoriesContext();
@@ -105,35 +103,13 @@ export function Sidebar({
 
   const MOBILE_SIDEBAR_WIDTH = 256;
 
-  // 计算移动端 transform
-  // 桌面端 (lg:static) 不需要 transform，直接返回 undefined
+  // 桌面端由 lg:static 布局；移动端开合只使用 transform，手势拖动中的跟手位移由 AppLayout 直接写 DOM。
   const getTransform = () => {
-    // 桌面端：lg:static 定位，不需要 transform
-    if (isDesktop) {
-      return undefined;
-    }
-    // 移动端
-    if (isOpen) {
-      return `translateX(${Math.min(0, dragOffset)}px)`;
-    }
-    if (isDragging && dragOffset > 0) {
-      return `translateX(${-MOBILE_SIDEBAR_WIDTH + dragOffset}px)`;
-    }
-    return `translateX(-${MOBILE_SIDEBAR_WIDTH}px)`;
+    if (isDesktop) return undefined;
+    return isOpen ? 'translate3d(0, 0, 0)' : `translate3d(-${MOBILE_SIDEBAR_WIDTH}px, 0, 0)`;
   };
 
-  // 遮罩层透明度
-  const getOverlayOpacity = () => {
-    if (!isOpen && isDragging && dragOffset > 0) {
-      return Math.min(dragOffset / MOBILE_SIDEBAR_WIDTH, 1) * 0.5;
-    }
-    if (isOpen && isDragging && dragOffset < 0) {
-      return 0.5 * (1 - Math.min(Math.abs(dragOffset) / MOBILE_SIDEBAR_WIDTH, 1));
-    }
-    return isOpen ? 0.5 : 0;
-  };
-
-  const overlayOpacity = getOverlayOpacity();
+  const overlayOpacity = isOpen ? 0.5 : 0;
 
   return (
     <>
@@ -142,10 +118,10 @@ export function Sidebar({
           会在底部安全区留下残影（WebKit 合成层不重绘）。改为常驻 DOM，
           用背景色过渡淡入淡出，透明时禁用指针事件 */}
       <div
-        className="fixed inset-0 z-20 lg:hidden"
+        className="fnav-sidebar-overlay fixed inset-0 z-20 bg-black lg:hidden"
         style={{
-          backgroundColor: `rgba(0, 0, 0, ${overlayOpacity})`,
-          transition: isDragging ? 'none' : 'background-color 0.3s ease',
+          opacity: overlayOpacity,
+          transition: isDragging ? 'none' : 'opacity 0.28s ease',
           pointerEvents: overlayOpacity > 0 ? 'auto' : 'none',
         }}
         onClick={onClose}
@@ -153,13 +129,10 @@ export function Sidebar({
 
       {/* 侧边栏 */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-30 ${isCollapsed ? 'w-16' : 'w-64 lg:w-48 xl:w-64'} bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col overflow-x-hidden`}
+        className={`fnav-sidebar fixed lg:static inset-y-0 left-0 z-30 ${isCollapsed ? 'w-16' : 'w-64 lg:w-48 xl:w-64'} bg-white dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700 flex flex-col overflow-x-hidden`}
         style={{
-          // 移动端：内联 transform 控制显示/隐藏/拖动
-          // 桌面端：由 lg:static 自动定位，transform 不生效
           transform: getTransform(),
-          transition: isDragging ? 'none' : 'transform 0.3s ease-in-out',
-          willChange: isDragging ? 'transform' : 'auto',
+          transition: isDragging ? 'none' : 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
         {/* 头部 */}

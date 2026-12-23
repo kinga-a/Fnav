@@ -27,6 +27,48 @@ const SearchConfigModal = lazy(() => import('../../../components/SearchConfigMod
 const ContextMenu = lazy(() => import('../../../components/ContextMenu'));
 const QRCodeModal = lazy(() => import('../../../components/QRCodeModal'));
 
+const MOBILE_SIDEBAR_WIDTH = 256;
+const SIDEBAR_TRANSITION = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+const OVERLAY_TRANSITION = 'opacity 0.28s ease';
+
+function getSidebarMotionNodes() {
+  if (typeof document === 'undefined') return { sidebar: null, overlay: null };
+  return {
+    sidebar: document.querySelector<HTMLElement>('.fnav-sidebar'),
+    overlay: document.querySelector<HTMLElement>('.fnav-sidebar-overlay'),
+  };
+}
+
+function paintSidebarDrag(deltaX: number, wasOpen: boolean) {
+  const { sidebar, overlay } = getSidebarMotionNodes();
+  const clampedDelta = wasOpen
+    ? Math.max(-MOBILE_SIDEBAR_WIDTH, Math.min(0, deltaX))
+    : Math.max(0, Math.min(MOBILE_SIDEBAR_WIDTH, deltaX));
+  const progress = wasOpen
+    ? 1 - Math.min(Math.abs(clampedDelta) / MOBILE_SIDEBAR_WIDTH, 1)
+    : Math.min(clampedDelta / MOBILE_SIDEBAR_WIDTH, 1);
+
+  if (sidebar) {
+    const x = wasOpen ? clampedDelta : clampedDelta - MOBILE_SIDEBAR_WIDTH;
+    sidebar.style.transform = `translate3d(${x}px, 0, 0)`;
+  }
+  if (overlay) overlay.style.opacity = String(0.5 * progress);
+}
+
+function settleSidebarMotion(open: boolean) {
+  const { sidebar, overlay } = getSidebarMotionNodes();
+  if (sidebar) {
+    sidebar.style.transition = SIDEBAR_TRANSITION;
+    sidebar.style.transform = open
+      ? 'translate3d(0, 0, 0)'
+      : `translate3d(-${MOBILE_SIDEBAR_WIDTH}px, 0, 0)`;
+  }
+  if (overlay) {
+    overlay.style.transition = OVERLAY_TRANSITION;
+    overlay.style.opacity = open ? '0.5' : '0';
+  }
+}
+
 export function AppLayout() {
   const { authToken, capabilities, login, totpEnabled } = useAuthContext();
   const { links = [], updateLinks, setLinksAndSync } = useLinksContext();
@@ -96,12 +138,10 @@ export function AppLayout() {
     });
   }, []);
 
-  const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const dragState = useRef({
     startX: 0, startY: 0, currentX: 0, startTime: 0, sidebarWasOpen: false, isActive: false,
   });
-  const SIDEBAR_WIDTH = 256;
   const EDGE_THRESHOLD = 30;
   const OPEN_THRESHOLD = 80;
   const CLOSE_THRESHOLD = 80;
@@ -112,14 +152,16 @@ export function AppLayout() {
     if (!touch) return;
 
     const isEdge = touch.clientX < EDGE_THRESHOLD;
-    const isInSidebar = sidebarOpen && touch.clientX < SIDEBAR_WIDTH;
+    const isInSidebar = sidebarOpen && touch.clientX < MOBILE_SIDEBAR_WIDTH;
     if (!isEdge && !isInSidebar) return;
     dragState.current = {
       startX: touch.clientX, startY: touch.clientY, currentX: touch.clientX,
       startTime: Date.now(), sidebarWasOpen: sidebarOpen, isActive: true,
     };
     setIsDragging(true);
-    setDragOffset(0);
+    const { sidebar, overlay } = getSidebarMotionNodes();
+    if (sidebar) sidebar.style.transition = 'none';
+    if (overlay) overlay.style.transition = 'none';
   }, [sidebarOpen]);
 
   const handleTouchMove = useCallback((e: TouchEvent) => {
@@ -131,15 +173,14 @@ export function AppLayout() {
     const deltaX = touch.clientX - state.startX;
     const deltaY = touch.clientY - state.startY;
     if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > 10) {
-      state.isActive = false; setIsDragging(false); setDragOffset(0); return;
+      state.isActive = false;
+      settleSidebarMotion(state.sidebarWasOpen);
+      setIsDragging(false);
+      return;
     }
     if (Math.abs(deltaX) < 5) return;
     state.currentX = touch.clientX;
-    if (state.sidebarWasOpen) {
-      setDragOffset(Math.max(-SIDEBAR_WIDTH, Math.min(0, deltaX)));
-    } else {
-      setDragOffset(Math.max(0, Math.min(SIDEBAR_WIDTH, deltaX)));
-    }
+    paintSidebarDrag(deltaX, state.sidebarWasOpen);
   }, []);
 
   const handleTouchEnd = useCallback(() => {
@@ -149,13 +190,17 @@ export function AppLayout() {
     const deltaX = state.currentX - state.startX;
     const elapsed = Date.now() - state.startTime;
     const velocity = Math.abs(deltaX) / (elapsed || 1);
-    setIsDragging(false);
+
+    let finalOpen = state.sidebarWasOpen;
     if (state.sidebarWasOpen) {
-      if (deltaX < -CLOSE_THRESHOLD || (deltaX < -20 && velocity > 0.5)) setSidebarOpen(false);
-    } else {
-      if (deltaX > OPEN_THRESHOLD || (deltaX > 20 && velocity > 0.5)) setSidebarOpen(true);
+      if (deltaX < -CLOSE_THRESHOLD || (deltaX < -20 && velocity > 0.5)) finalOpen = false;
+    } else if (deltaX > OPEN_THRESHOLD || (deltaX > 20 && velocity > 0.5)) {
+      finalOpen = true;
     }
-    setDragOffset(0);
+
+    settleSidebarMotion(finalOpen);
+    setIsDragging(false);
+    setSidebarOpen(finalOpen);
   }, []);
 
   useEffect(() => {
@@ -471,7 +516,7 @@ export function AppLayout() {
 
   return (
     <div className="flex h-[100dvh] bg-slate-50 dark:bg-slate-900 overflow-hidden text-slate-900 dark:text-slate-50">
-      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} activeCategoryId={activeCategoryId} onOpenCatManager={() => setIsCatManagerOpen(true)} onOpenBackup={() => setIsBackupModalOpen(true)} onUnlockCategory={handleUnlockCategory} dragOffset={dragOffset} isDragging={isDragging} />
+      <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} activeCategoryId={activeCategoryId} onOpenCatManager={() => setIsCatManagerOpen(true)} onOpenBackup={() => setIsBackupModalOpen(true)} onUnlockCategory={handleUnlockCategory} isDragging={isDragging} />
       <div className="flex-1 flex flex-col min-w-0">
         <Header searchQuery={searchQuery} onSearchChange={setSearchQuery} isInternal={isInternal} onInternalChange={setIsInternal} onSearch={handleSearch} onAddLink={handleAddLink} onOpenSettings={() => setIsSettingsModalOpen(true)} onOpenCatManager={() => setIsCatManagerOpen(true)} onOpenBackup={() => setIsBackupModalOpen(true)} onOpenImport={() => setIsImportModalOpen(true)} onOpenAuth={() => setIsAuthOpen(true)} onToggleSidebar={() => setSidebarOpen(prev => !prev)} isBatchEditMode={isBatchEditMode} onToggleBatchEditMode={toggleBatchEditMode} isMobileSearchOpen={isMobileSearchOpen} onToggleMobileSearch={() => setIsMobileSearchOpen(prev => !prev)} isSearchExpanded={isSearchExpanded} setIsSearchExpanded={setIsSearchExpanded} isDragSortMode={isDragSortMode} onToggleDragSortMode={toggleDragSortMode} isEditMode={isEditMode} onToggleEditMode={toggleEditMode} visitorEngineId={visitorEngineId} onVisitorEngineChange={setVisitorEngineId} />
         <MainContent searchQuery={searchQuery} searchResults={searchResults} isBatchEditMode={isBatchEditMode} selectedLinks={selectedLinks} onToggleSelection={toggleLinkSelection} onEditLink={handleEditLink} onDeleteLink={handleDeleteLink} onContextMenu={handleContextMenu} isDragSortMode={isDragSortMode} isEditMode={isEditMode} onWeightChange={handleWeightChange} isInternal={isInternal} />

@@ -382,6 +382,35 @@ html.card-layout-morphed .link-card[data-layout-morph-seen] {
   }
 }
 
+/* 移动端侧边栏：固定独立合成层，开合只动 transform/opacity，避免逐帧绘制遮罩和触发布局。 */
+.fnav-sidebar {
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+}
+
+.fnav-sidebar-overlay {
+    will-change: opacity;
+}
+
+@media (max-width: 1023px) {
+    .fnav-sidebar {
+        will-change: transform;
+    }
+}
+
+@media (min-width: 1024px) {
+    .fnav-sidebar {
+        transform: none !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fnav-sidebar,
+    .fnav-sidebar-overlay {
+        transition: none !important;
+    }
+}
+
 /* Custom scrollbar for sidebar */
 .scrollbar-hide::-webkit-scrollbar {
     display: none;
