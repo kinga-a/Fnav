@@ -2,6 +2,8 @@
 // 支持 EdgeOne Pages / Cloudflare Workers
 
 import { getKV, getCorsHeaders, verifyAuth, jsonResponse, getAuthToken, timingSafeEqual } from './_kvAdapter.js';
+import { pbkdf2 as pbkdf2Sha256 } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 
 const STORAGE_KEYS = {
   CONFIG_KEY: 'config',
@@ -40,41 +42,26 @@ function bytesToBase64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function toArrayBuffer(bytes) {
-  if (bytes instanceof ArrayBuffer) return bytes;
-  if (ArrayBuffer.isView(bytes)) {
-    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  }
-  throw new TypeError('Expected binary data');
-}
-
 function base64UrlToBytes(value) {
   const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
   const binary = atob(padded);
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
+function deriveCategoryPasswordBits(password, salt, iterations) {
+  // 使用纯 JS 实现，避免部分 EdgeOne 运行时的 WebCrypto PBKDF2 参数兼容差异。
+  return pbkdf2Sha256(
+    sha256,
+    new TextEncoder().encode(password),
+    salt,
+    { c: iterations, dkLen: 32 },
+  );
+}
+
 async function hashCategoryPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const passwordBytes = new TextEncoder().encode(password);
-  const keyMaterial = await crypto.subtle.importKey(
-    'raw',
-    toArrayBuffer(passwordBytes),
-    { name: 'PBKDF2' },
-    false,
-    ['deriveBits'],
-  );
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: 'PBKDF2',
-      salt: toArrayBuffer(salt),
-      iterations: CATEGORY_PBKDF2_ITERATIONS,
-      hash: { name: 'SHA-256' },
-    },
-    keyMaterial,
-    256,
-  );
-  return `${CATEGORY_HASH_PREFIX}${CATEGORY_PBKDF2_ITERATIONS}$${bytesToBase64Url(salt)}$${bytesToBase64Url(new Uint8Array(bits))}`;
+  const bits = deriveCategoryPasswordBits(password, salt, CATEGORY_PBKDF2_ITERATIONS);
+  return `${CATEGORY_HASH_PREFIX}${CATEGORY_PBKDF2_ITERATIONS}$${bytesToBase64Url(salt)}$${bytesToBase64Url(bits)}`;
 }
 
 function isHashedCategoryPassword(value) {
@@ -94,26 +81,9 @@ async function verifyCategoryPassword(input, stored) {
     if (!Number.isInteger(iterations) || iterations < 10000 || !saltText || !expectedHash) {
       return false;
     }
-    const passwordBytes = new TextEncoder().encode(input.trim());
     const saltBytes = base64UrlToBytes(saltText);
-    const keyMaterial = await crypto.subtle.importKey(
-      'raw',
-      toArrayBuffer(passwordBytes),
-      { name: 'PBKDF2' },
-      false,
-      ['deriveBits'],
-    );
-    const bits = await crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt: toArrayBuffer(saltBytes),
-        iterations,
-        hash: { name: 'SHA-256' },
-      },
-      keyMaterial,
-      256,
-    );
-    return timingSafeEqual(bytesToBase64Url(new Uint8Array(bits)), expectedHash);
+    const bits = deriveCategoryPasswordBits(input.trim(), saltBytes, iterations);
+    return timingSafeEqual(bytesToBase64Url(bits), expectedHash);
   } catch {
     return false;
   }
