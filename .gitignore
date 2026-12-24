@@ -14,6 +14,7 @@ rust-web/target/
 !/dist-rust/*.js
 !/dist-rust/*.wasm
 !/dist-rust/*.css
+!/dist-rust/favicon.ico
 
 # EdgeOne generated functions
 cloud-functions/

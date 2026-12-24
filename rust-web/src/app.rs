@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use leptos::prelude::*;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::spawn_local;
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::window;
 
 use crate::api::{self, SaveError};
@@ -17,6 +17,7 @@ const THEME_KEY: &str = "fnav_theme";
 const SUBCATEGORY_LAYOUT_KEY: &str = "fnav_subcategory_layout";
 const SEARCH_ENGINE_KEY: &str = "fnav_search_engine";
 const CUSTOM_SEARCH_URL_KEY: &str = "fnav_custom_search_url";
+const SITE_ICON_KEY: &str = "fnav_site_icon";
 
 fn initial_card_view() -> String {
     api::local_storage()
@@ -53,6 +54,96 @@ const SEARCH_ENGINES: &[(&str, &str, &str)] = &[
     ("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q="),
     ("custom", "自定义", ""),
 ];
+
+async fn process_site_icon(file: &web_sys::File) -> Result<String, String> {
+    if file.size() > 15.0 * 1024.0 * 1024.0 {
+        return Err("图片不能超过 15MB".to_string());
+    }
+
+    let object_url = web_sys::Url::create_object_url_with_blob(file.as_ref())
+        .map_err(|_| "无法读取图片文件".to_string())?;
+
+    let process_result = async {
+        let image = web_sys::HtmlImageElement::new()
+            .map_err(|_| "当前浏览器不支持图片处理".to_string())?;
+        image.set_src(&object_url);
+
+        let decode_promise = image.decode();
+        JsFuture::from(decode_promise)
+            .await
+            .map_err(|_| "图片加载失败，请更换图片".to_string())?;
+
+        let source_width = image.natural_width();
+        let source_height = image.natural_height();
+        if source_width == 0 || source_height == 0 {
+            return Err("图片尺寸无效".to_string());
+        }
+
+        let source_side = source_width.min(source_height) as f64;
+        let source_x = (source_width as f64 - source_side) / 2.0;
+        let source_y = (source_height as f64 - source_side) / 2.0;
+        let output_size = 128_f64;
+
+        let document = window()
+            .and_then(|browser_window| browser_window.document())
+            .ok_or_else(|| "无法创建图片画布".to_string())?;
+        let canvas = document
+            .create_element("canvas")
+            .map_err(|_| "当前浏览器不支持图片压缩".to_string())?
+            .dyn_into::<web_sys::HtmlCanvasElement>()
+            .map_err(|_| "图片画布初始化失败".to_string())?;
+        canvas.set_width(output_size as u32);
+        canvas.set_height(output_size as u32);
+
+        let context = canvas
+            .get_context("2d")
+            .map_err(|_| "无法创建图片画布".to_string())?
+            .ok_or_else(|| "无法创建图片画布".to_string())?
+            .dyn_into::<web_sys::CanvasRenderingContext2d>()
+            .map_err(|_| "图片画布初始化失败".to_string())?;
+
+        context.clear_rect(0.0, 0.0, output_size, output_size);
+        context
+            .draw_image_with_html_image_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+                &image,
+                source_x,
+                source_y,
+                source_side,
+                source_side,
+                0.0,
+                0.0,
+                output_size,
+                output_size,
+            )
+            .map_err(|_| "图片裁剪失败".to_string())?;
+
+        canvas
+            .to_data_url_with_type("image/png")
+            .map_err(|_| "图标导出失败".to_string())
+    }
+    .await;
+
+    let _ = web_sys::Url::revoke_object_url(&object_url);
+    process_result
+}
+
+fn extract_site_icon(configs: &Value) -> Option<String> {
+    let from_website = configs.get("website").and_then(|website| {
+        website
+            .get("faviconUrl")
+            .or_else(|| website.get("siteIcon"))
+    });
+    let from_ai = configs
+        .get("ai")
+        .and_then(|ai| ai.get("faviconUrl"));
+
+    from_website
+        .or(from_ai)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|icon| !icon.is_empty())
+        .map(ToOwned::to_owned)
+}
 
 #[derive(Debug, Clone)]
 struct LinkFormInput {
@@ -1769,6 +1860,9 @@ pub fn App() -> impl IntoView {
     let search_config = RwSignal::new(json!({}));
     let website_config = RwSignal::new(json!({}));
     let site_name = RwSignal::new("F-Nav".to_string());
+    let site_icon = RwSignal::new(initial_text_preference(SITE_ICON_KEY));
+    let site_icon_busy = RwSignal::new(false);
+    let site_icon_message = RwSignal::new(None::<(String, bool)>);
     let daily_poem = RwSignal::new("行到水穷处，坐看云起时".to_string());
     let settings_busy = RwSignal::new(false);
     let settings_message = RwSignal::new(None::<String>);
@@ -2031,6 +2125,10 @@ pub fn App() -> impl IntoView {
                             site_name.set(title.to_string());
                         }
 
+                        if let Some(icon) = extract_site_icon(&configs) {
+                            site_icon.set(icon);
+                        }
+
                         if let Some(ui) = configs.get("ui") {
                             ui_config.set(ui.clone());
                             if let Some(layout) = ui
@@ -2138,6 +2236,45 @@ pub fn App() -> impl IntoView {
                 let _ = element.set_attribute("data-theme", &mode);
             }
         }
+    });
+
+    Effect::new(move |_| {
+        let icon = site_icon.get();
+        if let Some(storage) = api::local_storage() {
+            let _ = storage.set_item(SITE_ICON_KEY, &icon);
+        }
+
+        let Some(document) = window().and_then(|w| w.document()) else {
+            return;
+        };
+        let href = if icon.trim().is_empty() {
+            "/favicon.ico".to_string()
+        } else {
+            icon
+        };
+        let existing = document
+            .get_element_by_id("fnav-dynamic-icon")
+            .or_else(|| {
+                document
+                    .query_selector("link[rel~='icon']")
+                    .ok()
+                    .flatten()
+            });
+        let link = if let Some(element) = existing {
+            element
+        } else {
+            let Ok(element) = document.create_element("link") else {
+                return;
+            };
+            let _ = element.set_attribute("id", "fnav-dynamic-icon");
+            let _ = element.set_attribute("type", "image/png");
+            if let Some(head) = document.head() {
+                let _ = head.append_child(&element);
+            }
+            element
+        };
+        let _ = link.set_attribute("rel", "icon");
+        let _ = link.set_attribute("href", &href);
     });
 
     Effect::new(move |_| {
@@ -2686,6 +2823,34 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    let select_site_icon = Callback::new(move |file: web_sys::File| {
+        site_icon_busy.set(true);
+        site_icon_message.set(Some(("正在处理图标…".to_string(), false)));
+        spawn_local(async move {
+            match process_site_icon(&file).await {
+                Ok(data_url) => {
+                    site_icon.set(data_url);
+                    site_icon_message.set(Some((
+                        "图标已更新，点击“保存偏好设置”可同步到云端。".to_string(),
+                        false,
+                    )));
+                }
+                Err(error) => {
+                    site_icon_message.set(Some((error, true)));
+                }
+            }
+            site_icon_busy.set(false);
+        });
+    });
+
+    let clear_site_icon = Callback::new(move |_| {
+        site_icon.set(String::new());
+        site_icon_message.set(Some((
+            "已恢复默认图标，点击“保存偏好设置”可同步到云端。".to_string(),
+            false,
+        )));
+    });
+
     let save_preferences = Callback::new(move |_| {
         let Some(auth_token) = token.get() else {
             settings_message.set(Some("浏览偏好已保存在本机；登录管理员后可同步登录安全与搜索配置。".to_string()));
@@ -2735,6 +2900,10 @@ pub fn App() -> impl IntoView {
                 json!({ "value": expiry_number, "unit": expiry_unit.get() }),
             );
             object.insert("singleDevice".to_string(), Value::Bool(single_device.get()));
+            object.insert(
+                "faviconUrl".to_string(),
+                Value::String(site_icon.get()),
+            );
         }
 
         settings_busy.set(true);
@@ -2805,7 +2974,17 @@ pub fn App() -> impl IntoView {
                         <span class="profile-glow profile-glow-two" aria-hidden="true"></span>
                         <div class="profile-primary">
                             <div class="profile-avatar" aria-hidden="true">
-                                {move || site_name.get().chars().next().unwrap_or('F').to_string()}
+                                {move || {
+                                    let icon = site_icon.get();
+                                    if icon.trim().is_empty() {
+                                        site_name.get().chars().next().unwrap_or('F').to_string().into_any()
+                                    } else {
+                                        view! {
+                                            <img class="profile-avatar-image" src=icon alt="" />
+                                        }
+                                        .into_any()
+                                    }
+                                }}
                             </div>
                             <div class="profile-name" title=move || site_name.get()>
                                 {move || site_name.get()}
@@ -3293,6 +3472,62 @@ pub fn App() -> impl IntoView {
 
                                 <section class="settings-section">
                                     <h3>"外观"</h3>
+                                    <div class="settings-row settings-row-stack site-icon-setting">
+                                        <div class="site-icon-head">
+                                            <div class="site-icon-copy">
+                                                <div class="settings-label">"站点图标"</div>
+                                                <div class="settings-hint">
+                                                    "用于侧边栏头像和浏览器标签图标，建议上传正方形图片。"
+                                                </div>
+                                            </div>
+                                            <div class="site-icon-preview" aria-hidden="true">
+                                                {move || {
+                                                    let icon = site_icon.get();
+                                                    if icon.trim().is_empty() {
+                                                        site_name.get().chars().next().unwrap_or('F').to_string().into_any()
+                                                    } else {
+                                                        view! {
+                                                            <img src=icon alt="" />
+                                                        }
+                                                        .into_any()
+                                                    }
+                                                }}
+                                            </div>
+                                        </div>
+                                        <div class="site-icon-actions">
+                                            <label class="ghost-btn file-button site-icon-upload">
+                                                {move || if site_icon_busy.get() { "处理中…" } else { "上传图标" }}
+                                                <input
+                                                    type="file"
+                                                    accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*"
+                                                    class="hidden-file"
+                                                    disabled=move || site_icon_busy.get()
+                                                    on:change=move |ev| {
+                                                        let input = event_target::<web_sys::HtmlInputElement>(&ev);
+                                                        if let Some(file) = input.files().and_then(|files| files.get(0)) {
+                                                            select_site_icon.run(file);
+                                                        }
+                                                        input.set_value("");
+                                                    }
+                                                />
+                                            </label>
+                                            <button
+                                                type="button"
+                                                class="ghost-btn site-icon-reset"
+                                                disabled=move || site_icon_busy.get() || site_icon.get().trim().is_empty()
+                                                on:click=move |_| clear_site_icon.run(())
+                                            >
+                                                "恢复默认"
+                                            </button>
+                                        </div>
+                                        {move || site_icon_message.get().map(|(message, is_error)| {
+                                            view! {
+                                                <div class=if is_error { "site-icon-message is-error" } else { "site-icon-message is-success" }>
+                                                    {message}
+                                                </div>
+                                            }
+                                        })}
+                                    </div>
                                     <div class="settings-row">
                                         <div>
                                             <div class="settings-label">"主题"</div>

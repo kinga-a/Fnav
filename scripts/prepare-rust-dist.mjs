@@ -8,7 +8,7 @@
 // here. They are classic same-origin scripts and do not require relaxing CSP.
 
 import { createHash } from 'node:crypto';
-import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const root = process.cwd();
@@ -51,6 +51,13 @@ if (hasInlineBootstrap) {
 }
 
 const existingFiles = await readdir(distDir);
+
+try {
+  await copyFile(path.join(root, 'public', 'favicon.ico'), path.join(distDir, 'favicon.ico'));
+  console.log('[rust-dist] Copied default favicon.ico.');
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
 
 for (const entry of enhancementEntries) {
   const filePattern = new RegExp(`^${entry.outputPrefix}-[a-f0-9]{16}\\.js$`);

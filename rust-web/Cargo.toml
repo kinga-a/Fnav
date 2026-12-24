@@ -14,12 +14,16 @@ wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Blob",
+  "CanvasRenderingContext2d",
   "Crypto",
   "DomRect",
   "Element",
   "File",
   "FileList",
   "HtmlAnchorElement",
+  "HtmlCanvasElement",
+  "HtmlHeadElement",
+  "HtmlImageElement",
   "HtmlInputElement",
   "Storage",
   "Url",
