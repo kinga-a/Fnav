@@ -280,40 +280,39 @@ fn LinkForm(
     on_submit: Callback<LinkFormInput>,
     on_cancel: Callback<()>,
     on_delete: Option<Callback<String>>,
+    dirty_state: RwSignal<bool>,
 ) -> impl IntoView {
     let editing_id = initial.as_ref().map(|link| link.id.clone());
-    let title = RwSignal::new(initial.as_ref().map(|link| link.title.clone()).unwrap_or_default());
-    let url = RwSignal::new(initial.as_ref().map(|link| link.url.clone()).unwrap_or_default());
-    let description = RwSignal::new(
-        initial
-            .as_ref()
-            .and_then(|link| link.description.clone())
-            .unwrap_or_default(),
-    );
-    let category_id = RwSignal::new(
-        initial
-            .as_ref()
-            .map(|link| link.category_id.clone())
-            .unwrap_or(default_category),
-    );
-    let is_private = RwSignal::new(
-        initial
-            .as_ref()
-            .and_then(|link| link.is_private)
-            .unwrap_or(false),
-    );
-    let is_pinned = RwSignal::new(
-        initial
-            .as_ref()
-            .and_then(|link| link.pinned)
-            .unwrap_or(false),
-    );
-    let source = RwSignal::new(
-        initial
-            .as_ref()
-            .map(detect_icon_source)
-            .unwrap_or_else(|| "xinac".to_string()),
-    );
+    let initial_title = initial.as_ref().map(|link| link.title.clone()).unwrap_or_default();
+    let initial_url = initial.as_ref().map(|link| link.url.clone()).unwrap_or_default();
+    let initial_description = initial
+        .as_ref()
+        .and_then(|link| link.description.clone())
+        .unwrap_or_default();
+    let initial_category_id = initial
+        .as_ref()
+        .map(|link| link.category_id.clone())
+        .unwrap_or_else(|| default_category.clone());
+    let initial_is_private = initial
+        .as_ref()
+        .and_then(|link| link.is_private)
+        .unwrap_or(false);
+    let initial_is_pinned = initial
+        .as_ref()
+        .and_then(|link| link.pinned)
+        .unwrap_or(false);
+    let initial_source = initial
+        .as_ref()
+        .map(detect_icon_source)
+        .unwrap_or_else(|| "xinac".to_string());
+
+    let title = RwSignal::new(initial_title.clone());
+    let url = RwSignal::new(initial_url.clone());
+    let description = RwSignal::new(initial_description.clone());
+    let category_id = RwSignal::new(initial_category_id.clone());
+    let is_private = RwSignal::new(initial_is_private);
+    let is_pinned = RwSignal::new(initial_is_pinned);
+    let source = RwSignal::new(initial_source.clone());
     let existing_icon = initial
         .as_ref()
         .and_then(|link| link.icon.clone())
@@ -324,6 +323,17 @@ fn LinkForm(
     let submit_id = editing_id.clone();
     let extracting_metadata = RwSignal::new(false);
     let metadata_message = RwSignal::new(None::<(String, bool)>);
+
+    Effect::new(move |_| {
+        let is_dirty = title.get() != initial_title
+            || url.get() != initial_url
+            || description.get() != initial_description
+            || category_id.get() != initial_category_id
+            || is_private.get() != initial_is_private
+            || is_pinned.get() != initial_is_pinned
+            || source.get() != initial_source;
+        dirty_state.set(is_dirty);
+    });
 
     let extract_description = move |_| {
         if extracting_metadata.get_untracked() {
@@ -1548,6 +1558,7 @@ pub fn App() -> impl IntoView {
     let show_settings = RwSignal::new(false);
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
+    let form_dirty = RwSignal::new(false);
     let show_categories = RwSignal::new(false);
     let mobile_nav_open = RwSignal::new(false);
     let unlock_target = RwSignal::new(None::<Category>);
@@ -2156,21 +2167,40 @@ pub fn App() -> impl IntoView {
         }
 
         persist_links(next_links, affected_category_ids);
+        form_dirty.set(false);
         show_form.set(false);
         editing_id.set(None);
     });
 
     let start_edit = Callback::new(move |id: String| {
+        form_dirty.set(false);
         editing_id.set(Some(id));
         show_form.set(true);
     });
 
     let cancel_form = Callback::new(move |_| {
+        form_dirty.set(false);
         show_form.set(false);
         editing_id.set(None);
     });
 
+    let request_cancel_form = Callback::new(move |_| {
+        if form_dirty.get_untracked() {
+            let confirmed = window()
+                .and_then(|w| {
+                    w.confirm_with_message("当前内容尚未保存，确定放弃修改并关闭吗？")
+                        .ok()
+                })
+                .unwrap_or(false);
+            if !confirmed {
+                return;
+            }
+        }
+        cancel_form.run(());
+    });
+
     let open_add_form = Callback::new(move |_| {
+        form_dirty.set(false);
         editing_id.set(None);
         show_form.set(true);
     });
@@ -2584,14 +2614,25 @@ pub fn App() -> impl IntoView {
                         {move || {
                             if token.get().is_some() {
                                 view! {
-                                    <button
-                                        type="button"
-                                        class="sidebar-account-btn is-logout"
-                                        on:click=move |_| logout.run(())
-                                    >
-                                        <span class="account-icon" aria-hidden="true"></span>
-                                        <span>"退出登录"</span>
-                                    </button>
+                                    <div class="sidebar-account-row">
+                                        <button
+                                            type="button"
+                                            class="sidebar-footer-icon-btn"
+                                            title="设置"
+                                            aria-label="设置"
+                                            on:click=move |_| open_settings.run(())
+                                        >
+                                            <span class="footer-settings-icon" aria-hidden="true"></span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="sidebar-account-btn is-logout"
+                                            on:click=move |_| logout.run(())
+                                        >
+                                            <span class="account-icon" aria-hidden="true"></span>
+                                            <span>"退出登录"</span>
+                                        </button>
+                                    </div>
                                 }.into_any()
                             } else {
                                 view! {
@@ -2679,15 +2720,6 @@ pub fn App() -> impl IntoView {
                             >
                                 "卡片"
                             </button>
-                        </div>
-                        <div class="top-action-group toolbar-actions">
-                            <button
-                                type="button"
-                                class="top-icon-btn"
-                                title="设置"
-                                aria-label="设置"
-                                on:click=move |_| open_settings.run(())
-                            ></button>
                         </div>
                     </div>
 
@@ -2820,6 +2852,26 @@ pub fn App() -> impl IntoView {
             </div>
 
             <div class="fab-stack" role="group" aria-label="快捷操作">
+                {move || {
+                    token.get().is_some().then(|| {
+                        view! {
+                            <button
+                                type="button"
+                                class="fab fab-primary"
+                                title="添加书签"
+                                aria-label="添加书签"
+                                on:click=move |_| open_add_form.run(())
+                            ></button>
+                            <button
+                                type="button"
+                                class="fab fab-secondary"
+                                title="分类管理"
+                                aria-label="分类管理"
+                                on:click=move |_| open_category_manager.run(())
+                            ></button>
+                        }
+                    })
+                }}
                 <button
                     type="button"
                     class="fab fab-secondary theme-fab"
@@ -2833,26 +2885,6 @@ pub fn App() -> impl IntoView {
                         })
                     }
                 ></button>
-                {move || {
-                    token.get().is_some().then(|| {
-                        view! {
-                            <button
-                                type="button"
-                                class="fab fab-secondary"
-                                title="分类管理"
-                                aria-label="分类管理"
-                                on:click=move |_| open_category_manager.run(())
-                            ></button>
-                            <button
-                                type="button"
-                                class="fab fab-primary"
-                                title="添加书签"
-                                aria-label="添加书签"
-                                on:click=move |_| open_add_form.run(())
-                            ></button>
-                        }
-                    })
-                }}
             </div>
 
             {move || {
@@ -2860,7 +2892,7 @@ pub fn App() -> impl IntoView {
                     view! {
                         <div
                             class="modal-backdrop link-modal-backdrop"
-                            on:click=move |_| cancel_form.run(())
+                            on:click=move |_| request_cancel_form.run(())
                         >
                             <div
                                 class="link-modal"
@@ -2874,8 +2906,9 @@ pub fn App() -> impl IntoView {
                                     default_category=default_category.get()
                                     initial=editing_link.get()
                                     on_submit=submit_link
-                                    on_cancel=cancel_form
+                                    on_cancel=request_cancel_form
                                     on_delete=Some(delete_and_close_link)
+                                    dirty_state=form_dirty
                                 />
                             </div>
                         </div>
