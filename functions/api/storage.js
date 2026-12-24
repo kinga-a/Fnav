@@ -31,7 +31,8 @@ function isAllowedKey(key) {
 
 const CATEGORY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
 const CATEGORY_HASH_PREFIX = 'pbkdf2-sha256$';
-const CATEGORY_PBKDF2_ITERATIONS = 120000;
+// EdgeOne 边缘函数 CPU 时间有限，分类锁为低敏感访问控制；使用可接受的迭代数避免函数被平台中断。
+const CATEGORY_PBKDF2_ITERATIONS = 10000;
 
 function bytesToBase64Url(bytes) {
   let binary = '';
@@ -108,21 +109,10 @@ async function mergeCategoriesForSave(kv, incomingCategories) {
       password = await hashCategoryPassword(rest.password.trim());
     } else {
       const existingPassword = existingPasswords.get(cat?.id);
-      if (typeof existingPassword === 'string' && existingPassword.trim()) {
-        if (isHashedCategoryPassword(existingPassword)) {
-          password = existingPassword;
-        } else {
-          try {
-            password = await hashCategoryPassword(existingPassword.trim());
-          } catch (error) {
-            // 密码哈希运行时异常不应阻断分类元数据保存；保留已有凭据，解锁逻辑仍兼容明文。
-            console.error('category-password-upgrade-failed', cat?.id, error);
-            password = existingPassword;
-          }
-        }
-      } else {
-        password = undefined;
-      }
+      // 不在分类列表保存时批量做高成本密码迁移；已有哈希/明文均原样保留，避免边缘函数超时。
+      password = typeof existingPassword === 'string' && existingPassword.trim()
+        ? existingPassword
+        : undefined;
     }
 
     return { ...rest, password };
