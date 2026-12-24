@@ -1,6 +1,7 @@
 mod api;
 mod app;
 mod features;
+mod select_menu;
 mod types;
 
 use leptos::prelude::*;

@@ -10,6 +10,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{HtmlAnchorElement, HtmlInputElement};
 
 use crate::api;
+use crate::select_menu::{SelectMenu, SelectOption};
 use crate::types::{Category, LinkItem};
 
 const WEBDAV_KEY: &str = "fnav_webdav_config";
@@ -664,13 +665,14 @@ pub fn BackupSection(
                         prop:value=move || import_password.get()
                         on:input=move |ev| import_password.set(event_target_value(&ev))
                     />
-                    <select
-                        prop:value=move || restore_mode.get()
-                        on:change=move |ev| restore_mode.set(event_target_value(&ev))
-                    >
-                        <option value="merge">"合并导入"</option>
-                        <option value="overwrite">"覆盖导入"</option>
-                    </select>
+                    <SelectMenu
+                        value=restore_mode
+                        aria_label="JSON 导入方式"
+                        options=Signal::stored(vec![
+                            SelectOption::new("merge", "合并导入"),
+                            SelectOption::new("overwrite", "覆盖导入"),
+                        ])
+                    />
                     <label class="primary-btn file-button">
                         "选择 JSON 导入"
                         <input
@@ -751,13 +753,14 @@ pub fn BackupSection(
                                             view! {
                                                 <div class="webdav-file-row">
                                                     <span class="webdav-name">{name.clone()}</span>
-                                                    <select
-                                                        prop:value=move || restore_mode.get()
-                                                        on:change=move |ev| restore_mode.set(event_target_value(&ev))
-                                                    >
-                                                        <option value="merge">"合并"</option>
-                                                        <option value="overwrite">"覆盖"</option>
-                                                    </select>
+                                                    <SelectMenu
+                                                        value=restore_mode
+                                                        aria_label="云端备份恢复方式"
+                                                        options=Signal::stored(vec![
+                                                            SelectOption::new("merge", "合并"),
+                                                            SelectOption::new("overwrite", "覆盖"),
+                                                        ])
+                                                    />
                                                     <button type="button" class="ghost-btn" on:click=move |_| download_cloud_file.run(download_name.clone())>"下载"</button>
                                                     <button type="button" class="ghost-btn" on:click=move |_| restore_cloud_file.run(restore_name.clone())>"恢复"</button>
                                                     <button type="button" class="danger-text-btn" on:click=move |_| delete_cloud_file.run(delete_name.clone())>"删除"</button>

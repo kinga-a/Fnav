@@ -8,6 +8,7 @@ use web_sys::window;
 
 use crate::api::{self, SaveError};
 use crate::features::{BackupSection, SecuritySection};
+use crate::select_menu::{SelectMenu, SelectOption};
 use crate::types::{CacheData, Category, LinkItem};
 use serde_json::{json, Value};
 
@@ -427,18 +428,22 @@ fn LinkForm(
                 </div>
                 <label class="icon-source-field">
                     <span>"图标源"</span>
-                    <select
-                        prop:value=move || source.get()
-                        on:change=move |ev| source.set(event_target_value(&ev))
-                    >
-                        <option value="xinac">"Xinac（默认）"</option>
-                        <option value="google">"Google Favicon"</option>
-                        <option value="favicon">"网站 Favicon"</option>
-                        <option value="letter">"标题首字"</option>
-                        {move || (source.get() == "custom").then(|| view! {
-                            <option value="custom">"已有自定义图标"</option>
-                        })}
-                    </select>
+                    <SelectMenu
+                        value=source
+                        aria_label="图标源"
+                        options=Signal::derive(move || {
+                            let mut options = vec![
+                                SelectOption::new("xinac", "Xinac（默认）"),
+                                SelectOption::new("google", "Google Favicon"),
+                                SelectOption::new("favicon", "网站 Favicon"),
+                                SelectOption::new("letter", "标题首字"),
+                            ];
+                            if source.get() == "custom" {
+                                options.push(SelectOption::new("custom", "已有自定义图标"));
+                            }
+                            options
+                        })
+                    />
                 </label>
             </div>
 
@@ -465,16 +470,17 @@ fn LinkForm(
                 on:input=move |ev| description.set(event_target_value(&ev))
             ></textarea>
             <div class="form-row category-extract-row">
-                <select
-                    prop:value=move || category_id.get()
-                    on:change=move |ev| category_id.set(event_target_value(&ev))
-                >
-                    {categories.clone().into_iter().map(|category| {
-                        view! {
-                            <option value=category.id>{category.name}</option>
-                        }
-                    }).collect::<Vec<_>>()}
-                </select>
+                <SelectMenu
+                    value=category_id
+                    aria_label="书签分类"
+                    options=Signal::stored(
+                        categories
+                            .clone()
+                            .into_iter()
+                            .map(|category| SelectOption::new(category.id, category.name))
+                            .collect::<Vec<_>>()
+                    )
+                />
                 <button
                     type="button"
                     class=move || {
@@ -651,6 +657,7 @@ fn CategoryNav(
     let id = category.id.clone();
     let label = category.name.clone();
     let button_id = id.clone();
+    let is_common = id == "common";
 
     view! {
         <div class=move || if child { "nav-row is-child-row" } else { "nav-row" }>
@@ -677,6 +684,9 @@ fn CategoryNav(
                 }
                 on:click=move |_| on_select.run(button_id.clone())
             >
+                {is_common.then(|| view! {
+                    <span class="nav-leading-icon nav-star-icon" aria-hidden="true"></span>
+                })}
                 <span class="nav-label">{label}</span>
                 {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-count">{count}</span>
@@ -1364,6 +1374,7 @@ fn CategoryManagerModal(
                         children=move |category| {
                             let id = category.id.clone();
                             let editing_check_id = id.clone();
+                            let parent_exclude_id = id.clone();
                             let is_common = id == "common";
                             let editing = move || {
                                 editing_id.get().as_deref() == Some(editing_check_id.as_str())
@@ -1387,15 +1398,22 @@ fn CategoryManagerModal(
                                                 </div>
                                                 <div class="category-edit-line">
                                                     <label>"父分类"</label>
-                                                    <select
-                                                        prop:value=move || edit_parent.get()
-                                                        on:change=move |ev| edit_parent.set(event_target_value(&ev))
-                                                    >
-                                                        <option value="">"顶级分类"</option>
-                                                        {parent_options(Some(edit_id.clone())).into_iter().map(|parent| {
-                                                            view! { <option value=parent.id>{parent.name}</option> }
-                                                        }).collect::<Vec<_>>()}
-                                                    </select>
+                                                    <SelectMenu
+                                                        value=edit_parent
+                                                        aria_label="编辑分类父级"
+                                                        options=Signal::derive({
+                                                            let exclude_id = parent_exclude_id.clone();
+                                                            move || {
+                                                                let mut options = vec![SelectOption::new("", "顶级分类")];
+                                                                options.extend(
+                                                                    parent_options(Some(exclude_id.clone()))
+                                                                        .into_iter()
+                                                                        .map(|parent| SelectOption::new(parent.id, parent.name)),
+                                                                );
+                                                                options
+                                                            }
+                                                        })
+                                                    />
                                                 </div>
                                                 <div class="category-edit-line">
                                                     <span class="inline-lock" aria-hidden="true"></span>
@@ -1477,15 +1495,19 @@ fn CategoryManagerModal(
                     </div>
                     <div class="category-edit-line">
                         <label>"父分类"</label>
-                        <select
-                            prop:value=move || new_parent.get()
-                            on:change=move |ev| new_parent.set(event_target_value(&ev))
-                        >
-                            <option value="">"顶级分类"</option>
-                            {parent_options(None).into_iter().map(|parent| {
-                                view! { <option value=parent.id>{parent.name}</option> }
-                            }).collect::<Vec<_>>()}
-                        </select>
+                        <SelectMenu
+                            value=new_parent
+                            aria_label="新增分类父级"
+                            options=Signal::derive(move || {
+                                let mut options = vec![SelectOption::new("", "顶级分类")];
+                                options.extend(
+                                    parent_options(None)
+                                        .into_iter()
+                                        .map(|parent| SelectOption::new(parent.id, parent.name)),
+                                );
+                                options
+                            })
+                        />
                     </div>
                     <div class="category-edit-line">
                         <span class="inline-lock" aria-hidden="true"></span>
@@ -1531,6 +1553,7 @@ pub fn App() -> impl IntoView {
     let active = RwSignal::new("all".to_string());
     let query = RwSignal::new(String::new());
     let show_search_engines = RwSignal::new(false);
+    let show_back_to_top = RwSignal::new(false);
     let card_view = RwSignal::new(initial_card_view());
     let theme = RwSignal::new(initial_theme());
     let subcategory_layout = RwSignal::new(initial_preference(
@@ -1920,6 +1943,23 @@ pub fn App() -> impl IntoView {
                 let _ = element.set_attribute("data-theme", &mode);
             }
         }
+    });
+
+    Effect::new(move |_| {
+        let Some(browser_window) = window() else {
+            return;
+        };
+        let update_visibility = Closure::wrap(Box::new(move || {
+            let scroll_y = window()
+                .and_then(|w| w.scroll_y().ok())
+                .unwrap_or_default();
+            show_back_to_top.set(scroll_y > 360.0);
+        }) as Box<dyn Fn()>);
+        let _ = browser_window.add_event_listener_with_callback(
+            "scroll",
+            update_visibility.as_ref().unchecked_ref(),
+        );
+        update_visibility.forget();
     });
 
     Effect::new(move |_| {
@@ -2590,15 +2630,29 @@ pub fn App() -> impl IntoView {
                         <button
                             type="button"
                             class=move || if active.get() == "all" {
-                                "nav-item active"
+                                "nav-item nav-pinned-item active"
                             } else {
-                                "nav-item"
+                                "nav-item nav-pinned-item"
                             }
                             on:click=move |_| handle_nav_select.run("all".to_string())
                         >
-                            <span>"全部"</span>
-                            <span class="nav-count">{move || display_links.get().len()}</span>
+                            <span class="nav-leading-icon nav-grid-icon" aria-hidden="true"></span>
+                            <span class="nav-label">"置顶"</span>
+                            <span class="nav-count">{move || pinned_links.get().len()}</span>
                         </button>
+
+                        <div class="nav-directory-head">
+                            <span>"分类目录"</span>
+                            {move || token.get().is_some().then(|| view! {
+                                <button
+                                    type="button"
+                                    class="nav-directory-settings"
+                                    title="管理分类"
+                                    aria-label="管理分类"
+                                    on:click=move |_| open_category_manager.run(())
+                                ></button>
+                            })}
+                        </div>
 
                         <For
                             each=move || visible_nav_categories.get()
@@ -2947,16 +3001,22 @@ pub fn App() -> impl IntoView {
                                 aria-label="添加书签"
                                 on:click=move |_| open_add_form.run(())
                             ></button>
-                            <button
-                                type="button"
-                                class="fab fab-secondary"
-                                title="分类管理"
-                                aria-label="分类管理"
-                                on:click=move |_| open_category_manager.run(())
-                            ></button>
                         }
                     })
                 }}
+                {move || show_back_to_top.get().then(|| view! {
+                    <button
+                        type="button"
+                        class="fab fab-secondary back-to-top-fab"
+                        title="回到顶部"
+                        aria-label="回到顶部"
+                        on:click=move |_| {
+                            if let Some(browser_window) = window() {
+                                browser_window.scroll_to_with_x_and_y(0.0, 0.0);
+                            }
+                        }
+                    ></button>
+                })}
                 <button
                     type="button"
                     class="fab fab-secondary theme-fab"
@@ -3099,18 +3159,17 @@ pub fn App() -> impl IntoView {
                                             <div class="settings-label">"默认搜索方式"</div>
                                             <div class="settings-hint">"站内搜索会实时筛选书签；外部引擎在回车后打开新标签页"</div>
                                         </div>
-                                        <select
+                                        <SelectMenu
                                             class="settings-select"
-                                            prop:value=move || search_engine.get()
-                                            on:change=move |ev| search_engine.set(event_target_value(&ev))
-                                        >
-                                            {SEARCH_ENGINES
-                                                .iter()
-                                                .map(|(id, name, _)| {
-                                                    view! { <option value=id.to_string()>{name.to_string()}</option> }
-                                                })
-                                                .collect::<Vec<_>>()}
-                                        </select>
+                                            value=search_engine
+                                            aria_label="默认搜索方式"
+                                            options=Signal::stored(
+                                                SEARCH_ENGINES
+                                                    .iter()
+                                                    .map(|(id, name, _)| SelectOption::new(*id, *name))
+                                                    .collect::<Vec<_>>()
+                                            )
+                                        />
                                     </div>
                                     {move || {
                                         (search_engine.get() == "custom").then(|| view! {
@@ -3143,16 +3202,16 @@ pub fn App() -> impl IntoView {
                                                 prop:value=move || expiry_value.get()
                                                 on:input=move |ev| expiry_value.set(event_target_value(&ev))
                                             />
-                                            <select
-                                                aria-label="登录过期单位"
-                                                prop:value=move || expiry_unit.get()
-                                                on:change=move |ev| expiry_unit.set(event_target_value(&ev))
-                                            >
-                                                <option value="day">"天"</option>
-                                                <option value="week">"周"</option>
-                                                <option value="month">"月"</option>
-                                                <option value="year">"年"</option>
-                                            </select>
+                                            <SelectMenu
+                                                value=expiry_unit
+                                                aria_label="登录过期单位"
+                                                options=Signal::stored(vec![
+                                                    SelectOption::new("day", "天"),
+                                                    SelectOption::new("week", "周"),
+                                                    SelectOption::new("month", "月"),
+                                                    SelectOption::new("year", "年"),
+                                                ])
+                                            />
                                         </div>
                                     </div>
                                     <label class="settings-check-row">
