@@ -52,12 +52,25 @@ if (hasInlineBootstrap) {
 
 const existingFiles = await readdir(distDir);
 
-try {
-  await copyFile(path.join(root, 'public', 'favicon.ico'), path.join(distDir, 'favicon.ico'));
-  console.log('[rust-dist] Copied default favicon.ico.');
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error;
-}
+const staticAssets = [
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'manifest.json',
+  'icon-192.png',
+  'icon-512.png',
+];
+
+await Promise.all(
+  staticAssets.map(async (file) => {
+    try {
+      await copyFile(path.join(root, 'public', file), path.join(distDir, file));
+      console.log(`[rust-dist] Copied ${file}.`);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      console.warn(`[rust-dist] Skipped missing static asset: ${file}`);
+    }
+  }),
+);
 
 for (const entry of enhancementEntries) {
   const filePattern = new RegExp(`^${entry.outputPrefix}-[a-f0-9]{16}\\.js$`);

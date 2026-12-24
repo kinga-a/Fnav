@@ -153,6 +153,28 @@ fn is_remote_site_icon(value: &str) -> bool {
         || value.starts_with('/')
 }
 
+fn is_apple_raster_icon(value: &str) -> bool {
+    let value = value.trim().to_ascii_lowercase();
+    if value.starts_with("data:image/png")
+        || value.starts_with("data:image/jpeg")
+        || value.starts_with("data:image/jpg")
+    {
+        return true;
+    }
+
+    let path = value.split(['?', '#']).next().unwrap_or_default();
+    path.ends_with(".png") || path.ends_with(".jpg") || path.ends_with(".jpeg")
+}
+
+fn apple_icon_href(icon: &str) -> String {
+    let icon = icon.trim();
+    if icon.is_empty() || !is_apple_raster_icon(icon) {
+        "/apple-touch-icon.png".to_string()
+    } else {
+        icon.to_string()
+    }
+}
+
 #[derive(Debug, Clone)]
 struct LinkFormInput {
     id: Option<String>,
@@ -2369,6 +2391,10 @@ pub fn App() -> impl IntoView {
             if let Some(element) = document.document_element() {
                 let _ = element.set_attribute("data-theme", &mode);
             }
+            if let Ok(Some(meta)) = document.query_selector("meta[name='theme-color']") {
+                let color = if mode == "dark" { "#0f172a" } else { "#f8fafc" };
+                let _ = meta.set_attribute("content", color);
+            }
         }
     });
 
@@ -2384,7 +2410,7 @@ pub fn App() -> impl IntoView {
         let href = if icon.trim().is_empty() {
             "/favicon.ico".to_string()
         } else {
-            icon
+            icon.clone()
         };
         let existing = document
             .get_element_by_id("fnav-dynamic-icon")
@@ -2409,6 +2435,32 @@ pub fn App() -> impl IntoView {
         };
         let _ = link.set_attribute("rel", "icon");
         let _ = link.set_attribute("href", &href);
+
+        let apple_href = apple_icon_href(&icon);
+        let apple_existing = document
+            .get_element_by_id("fnav-dynamic-apple-icon")
+            .or_else(|| {
+                document
+                    .query_selector("link[rel='apple-touch-icon']")
+                    .ok()
+                    .flatten()
+            });
+        let apple_link = if let Some(element) = apple_existing {
+            element
+        } else {
+            let Ok(element) = document.create_element("link") else {
+                return;
+            };
+            let _ = element.set_attribute("id", "fnav-dynamic-apple-icon");
+            let _ = element.set_attribute("rel", "apple-touch-icon");
+            if let Some(head) = document.head() {
+                let _ = head.append_child(&element);
+            }
+            element
+        };
+        let _ = apple_link.set_attribute("id", "fnav-dynamic-apple-icon");
+        let _ = apple_link.set_attribute("rel", "apple-touch-icon");
+        let _ = apple_link.set_attribute("href", &apple_href);
     });
 
     let overlay_scroll_locked = Memo::new(move |_| {

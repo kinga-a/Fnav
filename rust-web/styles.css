@@ -22,6 +22,17 @@ body {
 }
 body[data-fnav-scroll-lock] {
   overscroll-behavior: none;
+  touch-action: none;
+}
+
+body[data-fnav-scroll-lock] .sidebar,
+body[data-fnav-scroll-lock] .nav-list,
+body[data-fnav-scroll-lock] .link-modal,
+body[data-fnav-scroll-lock] .settings-modal,
+body[data-fnav-scroll-lock] .category-modal,
+body[data-fnav-scroll-lock] .category-list,
+body[data-fnav-scroll-lock] .select-menu-options {
+  touch-action: pan-y;
 }
 html[data-fnav-instant-scroll] {
   scroll-behavior: auto !important;
@@ -32,7 +43,9 @@ button { cursor: pointer; }
 .app { min-height: 100dvh; display: flex; flex-direction: column; }
 .topbar {
   display: flex; align-items: center; gap: 14px;
-  padding: 14px 22px; background: rgba(255,255,255,.88);
+  padding: 14px 22px;
+  padding-top: calc(14px + env(safe-area-inset-top));
+  background: rgba(255,255,255,.88);
   border-bottom: 1px solid var(--line); backdrop-filter: blur(14px);
 }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 800; white-space: nowrap; }
@@ -2160,6 +2173,7 @@ html { scroll-behavior: smooth; }
   .topbar {
     gap: 10px 8px;
     padding: 10px 12px;
+    padding-top: calc(10px + env(safe-area-inset-top));
   }
   .mobile-nav-btn {
     order: 1;
