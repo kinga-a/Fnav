@@ -31,8 +31,19 @@ export async function onRequest(context) {
     const kv = getKV(env);
     const newLinkData = await request.json();
 
-    if (!newLinkData.title || !newLinkData.url) {
+    if (typeof newLinkData.title !== 'string' || !newLinkData.title.trim() ||
+        typeof newLinkData.url !== 'string' || !newLinkData.url.trim()) {
       return jsonResponse({ error: 'Missing title or url' }, 400, corsHeaders);
+    }
+
+    let bookmarkUrl;
+    try {
+      bookmarkUrl = new URL(newLinkData.url.trim());
+    } catch {
+      return jsonResponse({ error: 'Invalid url' }, 400, corsHeaders);
+    }
+    if (!['http:', 'https:'].includes(bookmarkUrl.protocol)) {
+      return jsonResponse({ error: 'Only HTTP/HTTPS URLs are allowed' }, 400, corsHeaders);
     }
 
     // 读取分类配置
@@ -79,8 +90,8 @@ export async function onRequest(context) {
     // 创建链接对象
     const newLink = {
       id: Date.now().toString(),
-      title: newLinkData.title,
-      url: newLinkData.url,
+      title: newLinkData.title.trim().slice(0, 500),
+      url: bookmarkUrl.href,
       description: newLinkData.description || '',
       categoryId: targetCatId,
       createdAt: Date.now(),

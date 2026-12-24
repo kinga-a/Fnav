@@ -99,15 +99,27 @@ pub fn clear_category_tokens() {
     }
 }
 
-fn category_tokens_param() -> String {
+fn category_tokens_json() -> Option<String> {
     let tokens = category_tokens();
     if tokens.is_empty() {
-        return String::new();
+        return None;
     }
-    let Ok(raw) = serde_json::to_string(&tokens) else {
-        return String::new();
-    };
-    format!("&categoryTokens={}", js_sys::encode_uri_component(&raw))
+    serde_json::to_string(&tokens).ok()
+}
+
+pub fn safe_bookmark_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let base = window()?.location().origin().ok()?;
+    let parsed = web_sys::Url::new_with_base(trimmed, &base).ok()?;
+    if matches!(parsed.protocol().as_str(), "http:" | "https:") {
+        Some(parsed.href())
+    } else {
+        None
+    }
 }
 
 fn with_auth(request: RequestBuilder, token: &Option<String>) -> RequestBuilder {
@@ -147,11 +159,11 @@ pub async fn check_auth(token: &Option<String>) -> Result<StorageResponse, Strin
 }
 
 pub async fn load_storage(token: &Option<String>) -> Result<StorageResponse, String> {
-    let url = format!(
-        "/api/storage?getConfig=true&readOnly=true{}",
-        category_tokens_param()
-    );
-    let request = with_auth(Request::get(&url), token);
+    let url = "/api/storage?getConfig=true&readOnly=true";
+    let mut request = with_auth(Request::get(url), token);
+    if let Some(tokens) = category_tokens_json() {
+        request = request.header("X-Category-Tokens", &tokens);
+    }
     let response = request
         .send()
         .await
@@ -265,11 +277,11 @@ pub async fn unlock_category(
     password: &str,
 ) -> Result<(Vec<LinkItem>, Option<String>), String> {
     let url = format!(
-        "/api/storage?getConfig=links&category={}&catPassword={}",
-        js_sys::encode_uri_component(category_id),
-        js_sys::encode_uri_component(password)
+        "/api/storage?getConfig=links&category={}",
+        js_sys::encode_uri_component(category_id)
     );
     let response = Request::get(&url)
+        .header("X-Category-Password", password)
         .send()
         .await
         .map_err(|e| format!("分类解锁网络失败：{e}"))?;

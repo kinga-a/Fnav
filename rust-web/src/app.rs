@@ -274,7 +274,8 @@ fn LinkCard(
             })}
             <a
                 class="link-main"
-                href=link.url
+                href=api::safe_bookmark_url(&link.url)
+                    .unwrap_or_else(|| "about:blank#blocked".to_string())
                 target="_blank"
                 rel="noreferrer noopener"
                 on:click=move |event| {

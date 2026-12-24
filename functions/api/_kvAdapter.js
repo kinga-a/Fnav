@@ -63,7 +63,7 @@ export function getAuthToken(request) {
 export function getCorsHeaders(env, request) {
   const headers = {
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, DELETE',
-    'Access-Control-Allow-Headers': 'Content-Type, x-auth-password, Authorization',
+    'Access-Control-Allow-Headers': 'Content-Type, x-auth-password, Authorization, X-Category-Password, X-Category-Tokens',
     'Access-Control-Expose-Headers': 'X-Category-Token',
     'Access-Control-Max-Age': '86400',
   };
@@ -147,6 +147,7 @@ export function jsonResponse(data, status = 200, extraHeaders = {}) {
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+      'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
       ...extraHeaders,
     },

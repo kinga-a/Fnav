@@ -28,6 +28,117 @@ function isAllowedKey(key) {
 }
 
 const CATEGORY_TOKEN_TTL_MS = 2 * 60 * 60 * 1000;
+const CATEGORY_HASH_PREFIX = 'pbkdf2-sha256$';
+const CATEGORY_PBKDF2_ITERATIONS = 120000;
+
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(value) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+async function hashCategoryPassword(password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations: CATEGORY_PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  );
+  return `${CATEGORY_HASH_PREFIX}${CATEGORY_PBKDF2_ITERATIONS}$${bytesToBase64Url(salt)}$${bytesToBase64Url(new Uint8Array(bits))}`;
+}
+
+function isHashedCategoryPassword(value) {
+  return typeof value === 'string' && value.startsWith(CATEGORY_HASH_PREFIX);
+}
+
+async function verifyCategoryPassword(input, stored) {
+  if (typeof input !== 'string' || typeof stored !== 'string' || !stored) return false;
+
+  if (!isHashedCategoryPassword(stored)) {
+    return timingSafeEqual(input.trim(), stored.trim());
+  }
+
+  try {
+    const [, iterationsText, saltText, expectedHash] = stored.split('$');
+    const iterations = Number(iterationsText);
+    if (!Number.isInteger(iterations) || iterations < 10000 || !saltText || !expectedHash) {
+      return false;
+    }
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(input.trim()),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits'],
+    );
+    const bits = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: base64UrlToBytes(saltText),
+        iterations,
+        hash: 'SHA-256',
+      },
+      keyMaterial,
+      256,
+    );
+    return timingSafeEqual(bytesToBase64Url(new Uint8Array(bits)), expectedHash);
+  } catch {
+    return false;
+  }
+}
+
+async function mergeCategoriesForSave(kv, incomingCategories) {
+  if (!Array.isArray(incomingCategories)) {
+    throw new TypeError('categories must be an array');
+  }
+
+  const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
+  const existingCategories = existingData ? JSON.parse(existingData) : [];
+  const existingPasswords = new Map(existingCategories.map((cat) => [cat.id, cat.password]));
+
+  return Promise.all(incomingCategories.map(async (cat) => {
+    const { clearPassword, hasPassword, ...rest } = cat || {};
+    let password;
+
+    if (clearPassword) {
+      password = undefined;
+    } else if (typeof rest.password === 'string' && rest.password.trim()) {
+      password = await hashCategoryPassword(rest.password.trim());
+    } else {
+      const existingPassword = existingPasswords.get(cat?.id);
+      if (typeof existingPassword === 'string' && existingPassword.trim()) {
+        password = isHashedCategoryPassword(existingPassword)
+          ? existingPassword
+          : await hashCategoryPassword(existingPassword.trim());
+      } else {
+        password = undefined;
+      }
+    }
+
+    return { ...rest, password };
+  }));
+}
 
 async function categoryTokenSecret(env) {
   return env.CATEGORY_UNLOCK_SECRET || env.PASSWORD || '';
@@ -58,7 +169,29 @@ async function verifyCategoryToken(env, categoryId, token) {
   const expiresAt = Number(token.slice(separator + 1));
   if (!Number.isFinite(expiresAt) || expiresAt < Date.now()) return false;
   const expected = await signCategoryToken(env, categoryId, expiresAt);
-  return expected !== null && expected === token;
+  return expected !== null && timingSafeEqual(expected, token);
+}
+
+async function readVerifiedCategoryTokens(env, request, url) {
+  const unlockedCategories = new Set();
+  const tokensParam = request.headers.get('x-category-tokens')
+    || url.searchParams.get('categoryTokens');
+  if (!tokensParam) return unlockedCategories;
+
+  try {
+    const tokens = JSON.parse(tokensParam);
+    if (!tokens || typeof tokens !== 'object' || Array.isArray(tokens)) {
+      return unlockedCategories;
+    }
+    for (const [categoryId, token] of Object.entries(tokens)) {
+      if (typeof categoryId === 'string' && await verifyCategoryToken(env, categoryId, token)) {
+        unlockedCategories.add(categoryId);
+      }
+    }
+  } catch {
+    // 非法 token 集合按“未解锁”处理，不能影响公开数据读取。
+  }
+  return unlockedCategories;
 }
 
 /**
@@ -216,7 +349,8 @@ export async function onRequest(context) {
       const key = url.searchParams.get('key');
       const readOnly = url.searchParams.get('readOnly');
       const category = url.searchParams.get('category');
-      const categoryPassword = url.searchParams.get('catPassword');
+      const categoryPassword = request.headers.get('x-category-password')
+        || url.searchParams.get('catPassword');
 
       if (checkAuth === 'true') {
         // 增强：若请求携带 Token，顺带验证其有效性（被其他设备登录踢下线时前端可自动登出）
@@ -263,11 +397,10 @@ export async function onRequest(context) {
           const categoriesData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
           const allCategories = categoriesData ? JSON.parse(categoriesData) : [];
 
-          let unlockedCategories = new Set();
-          const unlockedParam = url.searchParams.get('unlocked');
-          if (unlockedParam) {
-            try { unlockedCategories = new Set(JSON.parse(unlockedParam)); } catch (e) {}
-          }
+          // 分类解锁状态只能来自服务端签名 Token，不能信任客户端传入的分类 ID 列表。
+          const unlockedCategories = configIsAdmin
+            ? new Set()
+            : await readVerifiedCategoryTokens(env, request, url);
 
           const links = await readAllCategoryLinks(kv, allCategories, unlockedCategories, configIsAdmin);
           const sanitizedCategories = allCategories.map(({ password, ...rest }) => ({
@@ -339,17 +472,7 @@ export async function onRequest(context) {
       });
 
       if (!isAdmin) {
-        const tokensParam = url.searchParams.get('categoryTokens');
-        if (tokensParam) {
-          try {
-            const tokens = JSON.parse(tokensParam);
-            if (tokens && typeof tokens === 'object') {
-              for (const [catId, token] of Object.entries(tokens)) {
-                if (await verifyCategoryToken(env, catId, token)) unlockedCategories.add(catId);
-              }
-            }
-          } catch (e) {}
-        }
+        unlockedCategories = await readVerifiedCategoryTokens(env, request, url);
       }
 
       if (getConfig === 'links') {
@@ -367,9 +490,8 @@ export async function onRequest(context) {
           let categoryToken = null;
 
           if (categoryPassword && hasPassword && !isUnlocked && !isAdmin) {
-            const inputPwd = categoryPassword.trim();
-            const storedPwd = (cat.password || '').trim();
-            if (timingSafeEqual(inputPwd, storedPwd)) {
+            const passwordValid = await verifyCategoryPassword(categoryPassword, cat.password);
+            if (passwordValid) {
               isUnlocked = true;
               const expiresAt = Date.now() + CATEGORY_TOKEN_TTL_MS;
               categoryToken = await signCategoryToken(env, category, expiresAt);
@@ -497,20 +619,8 @@ export async function onRequest(context) {
       }
 
       if (body.saveConfig === 'categories') {
-        requestStage = 'post-categories-read-existing';
-        const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
-        const existingCategories = existingData ? JSON.parse(existingData) : [];
-        const existingPasswords = new Map(existingCategories.map(c => [c.id, c.password]));
-
-        const mergedCategories = body.categories.map(cat => {
-          const { clearPassword, hasPassword, ...rest } = cat;
-          return {
-            ...rest,
-            password: clearPassword
-              ? undefined
-              : (rest.password || existingPasswords.get(cat.id) || undefined),
-          };
-        });
+        requestStage = 'post-categories-merge-passwords';
+        const mergedCategories = await mergeCategoriesForSave(kv, body.categories);
 
         requestStage = 'post-categories-write';
         await kv.put(STORAGE_KEYS.CATEGORIES_CONFIG_KEY, JSON.stringify(mergedCategories));
@@ -544,20 +654,8 @@ export async function onRequest(context) {
       if (body.links && body.categories) {
         requestStage = 'post-snapshot-links-save';
         await saveCategoryLinks(kv, body.links, body.categories);
-        requestStage = 'post-snapshot-categories-read';
-        const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
-        const existingCategories = existingData ? JSON.parse(existingData) : [];
-        const existingPasswords = new Map(existingCategories.map(c => [c.id, c.password]));
-
-        const mergedCategories = body.categories.map(cat => {
-          const { clearPassword, hasPassword, ...rest } = cat;
-          return {
-            ...rest,
-            password: clearPassword
-              ? undefined
-              : (rest.password || existingPasswords.get(cat.id) || undefined),
-          };
-        });
+        requestStage = 'post-snapshot-categories-merge-passwords';
+        const mergedCategories = await mergeCategoriesForSave(kv, body.categories);
 
         requestStage = 'post-snapshot-categories-write';
         await kv.put(STORAGE_KEYS.CATEGORIES_CONFIG_KEY, JSON.stringify(mergedCategories));
@@ -567,20 +665,8 @@ export async function onRequest(context) {
         await saveCategoryLinks(kv, body.links);
         return jsonResponse({ success: true }, 200, corsHeaders);
       } else if (body.categories) {
-        requestStage = 'post-categories-only-read';
-        const existingData = await kv.get(STORAGE_KEYS.CATEGORIES_CONFIG_KEY);
-        const existingCategories = existingData ? JSON.parse(existingData) : [];
-        const existingPasswords = new Map(existingCategories.map(c => [c.id, c.password]));
-
-        const mergedCategories = body.categories.map(cat => {
-          const { clearPassword, hasPassword, ...rest } = cat;
-          return {
-            ...rest,
-            password: clearPassword
-              ? undefined
-              : (rest.password || existingPasswords.get(cat.id) || undefined),
-          };
-        });
+        requestStage = 'post-categories-only-merge-passwords';
+        const mergedCategories = await mergeCategoriesForSave(kv, body.categories);
 
         requestStage = 'post-categories-only-write';
         await kv.put(STORAGE_KEYS.CATEGORIES_CONFIG_KEY, JSON.stringify(mergedCategories));
