@@ -437,6 +437,49 @@ fn LinkForm(
     let extracting_metadata = RwSignal::new(false);
     let metadata_message = RwSignal::new(None::<(String, bool)>);
     let batch_mode = RwSignal::new(false);
+    let show_qr = RwSignal::new(false);
+
+    let qr_code_src = Memo::new(move |_| {
+        if !show_qr.get() {
+            return None;
+        }
+        let raw_url = url.get().trim().to_string();
+        if raw_url.is_empty() {
+            return Some(Err("请先填写链接地址，再生成二维码。".to_string()));
+        }
+
+        let code = match qrcode::QrCode::new(raw_url.as_bytes()) {
+            Ok(code) => code,
+            Err(error) => return Some(Err(format!("二维码生成失败：{error}"))),
+        };
+        let width = code.width();
+        let cell_size = 8;
+        let margin = 4;
+        let canvas_size = (width + margin * 2) * cell_size;
+        let mut rects = String::new();
+
+        for y in 0..width {
+            for x in 0..width {
+                if code[(x, y)] == qrcode::Color::Dark {
+                    let x_pos = (x + margin) * cell_size;
+                    let y_pos = (y + margin) * cell_size;
+                    rects.push_str(&format!(
+                        "<rect x=\"{x_pos}\" y=\"{y_pos}\" width=\"{cell_size}\" height=\"{cell_size}\"/>"
+                    ));
+                }
+            }
+        }
+
+        let svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {canvas_size} {canvas_size}\" width=\"240\" height=\"240\" shape-rendering=\"crispEdges\"><rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>{rects}</svg>"
+        );
+        let encoded = js_sys::encode_uri_component(&svg)
+            .as_string()
+            .unwrap_or_default();
+        Some(Ok(format!(
+            "data:image/svg+xml;charset=utf-8,{encoded}"
+        )))
+    });
 
     Effect::new(move |_| {
         let is_dirty = title.get() != initial_title
@@ -495,7 +538,7 @@ fn LinkForm(
         }
     });
 
-    let submit = move |ev: leptos::ev::SubmitEvent| {
+    let submit = Callback::new(move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let title_value = title.get().trim().to_string();
         let url_value = url.get().trim().to_string();
@@ -533,13 +576,85 @@ fn LinkForm(
                 false,
             )));
         }
-    };
+    });
+
+    let request_delete = Callback::new(move |_: ()| {
+        let Some(delete_id) = editing_id.clone() else {
+            return;
+        };
+        let confirmed = window()
+            .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
+            .unwrap_or(false);
+        if confirmed {
+            if let Some(callback) = on_delete {
+                callback.run(delete_id);
+            }
+        }
+    });
 
     view! {
-        <form class="add-form link-edit-form" on:submit=submit>
+        {move || if show_qr.get() {
+            let qr_title = title.get().trim().to_string();
+            let qr_url = url.get().trim().to_string();
+            let qr_title_text = if qr_title.is_empty() {
+                "未命名书签".to_string()
+            } else {
+                qr_title.clone()
+            };
+            let qr_url_text = qr_url.clone();
+            view! {
+                <div class="qr-panel">
+                    <div class="link-form-head">
+                        <div class="form-title">"链接二维码"</div>
+                        <button
+                            type="button"
+                            class="modal-close link-form-close"
+                            aria-label="关闭二维码"
+                            on:click=move |_| on_cancel.run(())
+                        ></button>
+                    </div>
+                    <div class="qr-body">
+                        <h4 title=qr_title>{qr_title_text}</h4>
+                        <p title=qr_url>{qr_url_text}</p>
+                        {move || match qr_code_src.get() {
+                            Some(Ok(src)) => view! {
+                                <img class="qr-image" src=src alt="链接二维码" />
+                            }.into_any(),
+                            Some(Err(message)) => view! {
+                                <div class="qr-message is-error">{message}</div>
+                            }.into_any(),
+                            None => view! {
+                                <div class="qr-message">"正在生成二维码…"</div>
+                            }.into_any(),
+                        }}
+                    </div>
+                    <div class="form-actions qr-actions">
+                        <button type="button" class="ghost-btn" on:click=move |_| show_qr.set(false)>
+                            "返回编辑"
+                        </button>
+                        <button type="button" class="primary-btn" on:click=move |_| on_cancel.run(())>
+                            "关闭"
+                        </button>
+                    </div>
+                </div>
+            }.into_any()
+        } else {
+            view! {
+        <form class="add-form link-edit-form" on:submit=move |ev| submit.run(ev)>
             <div class="link-form-head">
-                <div class="form-title">
-                    {if is_editing { "编辑链接" } else { "添加新链接" }}
+                <div class="form-title title-with-delete">
+                    <span>{if is_editing { "编辑链接" } else { "添加新链接" }}</span>
+                    {is_editing.then(|| view! {
+                        <button
+                            type="button"
+                            class="title-delete-btn"
+                            title="删除书签"
+                            on:click=move |_| request_delete.run(())
+                        >
+                            <span class="title-delete-icon" aria-hidden="true"></span>
+                            "删除"
+                        </button>
+                    })}
                 </div>
                 <div class="link-head-actions">
                     <button
@@ -572,29 +687,16 @@ fn LinkForm(
                             <span>"批量添加"</span>
                         </label>
                     })}
-                    {is_editing.then(|| {
-                        let delete_id = editing_id.clone().unwrap_or_default();
-                        let delete_callback = on_delete;
-                        view! {
-                            <button
-                                type="button"
-                                class="head-chip danger-chip delete-link-btn"
-                                title="删除链接"
-                                on:click=move |_| {
-                                    let confirmed = window()
-                                        .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
-                                        .unwrap_or(false);
-                                    if confirmed {
-                                        if let Some(callback) = delete_callback {
-                                            callback.run(delete_id.clone());
-                                        }
-                                    }
-                                }
-                            >
-                                <span class="head-chip-icon trash-icon" aria-hidden="true"></span>
-                                <span>"删除"</span>
-                            </button>
-                        }
+                    {is_editing.then(|| view! {
+                        <button
+                            type="button"
+                            class="head-chip qr-chip qr-link-btn"
+                            title="生成二维码"
+                            on:click=move |_| show_qr.set(true)
+                        >
+                            <span class="head-chip-icon qr-icon" aria-hidden="true"></span>
+                            <span>"二维码"</span>
+                        </button>
                     })}
                     <button
                         type="button"
@@ -698,6 +800,8 @@ fn LinkForm(
                 </button>
             </div>
         </form>
+            }.into_any()
+        }}
     }
 }
 
@@ -1739,8 +1843,20 @@ fn CategoryManagerModal(
                                                         on:input=move |ev| edit_weight.set(event_target_value(&ev).parse().unwrap_or(0))
                                                     />
                                                     <span class="weight-hint">"越小越靠前"</span>
-                                                    <button type="button" class="cat-check" on:click=move |_| save_edit.run(edit_id.clone())>"✓"</button>
-                                                    <button type="button" class="cat-cancel" on:click=move |_| cancel_edit.run(())>"×"</button>
+                                                    <button
+                                                        type="button"
+                                                        class="cat-check"
+                                                        aria-label="保存分类"
+                                                        title="保存"
+                                                        on:click=move |_| save_edit.run(edit_id.clone())
+                                                    ></button>
+                                                    <button
+                                                        type="button"
+                                                        class="cat-cancel"
+                                                        aria-label="取消编辑"
+                                                        title="取消"
+                                                        on:click=move |_| cancel_edit.run(())
+                                                    ></button>
                                                 </div>
                                             </div>
                                         }.into_any()

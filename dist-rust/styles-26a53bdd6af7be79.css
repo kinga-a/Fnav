@@ -1313,6 +1313,7 @@ button { cursor: pointer; }
   --i-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1L3.2 9.4l6.1-.9Z'/%3E%3C/svg%3E");
   --i-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 17v5'/%3E%3Cpath d='M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z'/%3E%3C/svg%3E");
   --i-trash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3E%3Cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3C/svg%3E");
+  --i-qr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='7' height='7' rx='1'/%3E%3Crect x='14' y='3' width='7' height='7' rx='1'/%3E%3Crect x='3' y='14' width='7' height='7' rx='1'/%3E%3Cpath d='M14 14h3v3M21 14v.01M17 21h4v-4'/%3E%3C/svg%3E");
 }
 
 [data-theme="dark"] {
@@ -3285,5 +3286,136 @@ button.search-icon.search-submit:hover { color: var(--blue); }
     margin-top: auto;
     background: var(--panel);
     box-shadow: 0 -10px 24px rgba(15, 23, 42, .06);
+  }
+}
+
+/* 编辑链接标题旁删除入口与二维码面板 */
+.title-with-delete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.title-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #fecaca;
+  border-radius: 999px;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.title-delete-btn:hover {
+  border-color: #fca5a5;
+  background: #fee2e2;
+  transform: translateY(-1px);
+}
+.title-delete-icon {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  background: currentColor;
+  -webkit-mask: var(--i-trash) center / contain no-repeat;
+  mask: var(--i-trash) center / contain no-repeat;
+}
+.qr-chip {
+  border-color: rgba(37, 99, 235, .18);
+  background: var(--primary-soft);
+  color: var(--primary-text);
+}
+.qr-icon {
+  -webkit-mask-image: var(--i-qr);
+  mask-image: var(--i-qr);
+}
+.qr-panel { padding: 20px; }
+.qr-body {
+  padding: 2px 0 6px;
+  text-align: center;
+}
+.qr-body h4 {
+  margin: 0 0 4px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qr-body p {
+  max-width: 100%;
+  margin: 0 auto 16px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qr-image {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--shadow-xs);
+}
+.qr-message {
+  display: grid;
+  min-height: 220px;
+  place-items: center;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.qr-message.is-error { color: #dc2626; }
+.qr-actions { margin-top: 16px; }
+
+/* 分类编辑排序行：输入框居中，操作按钮只保留一组图标 */
+.category-edit-actions {
+  flex-wrap: wrap;
+  gap: 9px 10px;
+  padding-top: 2px;
+}
+.category-edit-actions .weight-input {
+  height: 34px !important;
+  padding: 0 !important;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.category-edit-actions .weight-hint {
+  margin-right: auto;
+}
+.category-edit-actions .cat-check,
+.category-edit-actions .cat-cancel {
+  display: inline-grid;
+  width: 34px !important;
+  height: 34px !important;
+  flex: 0 0 auto;
+  padding: 0;
+  place-items: center;
+}
+.category-edit-actions .cat-check::before,
+.category-edit-actions .cat-cancel::before {
+  width: 16px;
+  height: 16px;
+}
+
+@media (max-width: 760px) {
+  .title-with-delete { gap: 7px; }
+  .title-delete-btn { height: 26px; padding: 0 8px; font-size: 11.5px; }
+  .qr-panel { padding: 16px; }
+  .qr-image { width: 200px; }
+  .qr-actions {
+    margin: 14px -16px -16px;
+    padding: 11px 16px calc(11px + env(safe-area-inset-bottom));
   }
 }

@@ -33,6 +33,7 @@ aes-gcm = "0.10"
 getrandom = { version = "0.2", features = ["js"] }
 pbkdf2 = "0.12"
 sha2 = "0.10"
+qrcode = { version = "0.14.1", default-features = false }
 console_error_panic_hook = "0.1"
 
 [profile.release]
