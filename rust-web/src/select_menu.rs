@@ -6,6 +6,7 @@ use leptos::prelude::*;
 pub struct SelectOption {
     pub value: String,
     pub label: String,
+    pub depth: usize,
 }
 
 impl SelectOption {
@@ -13,7 +14,13 @@ impl SelectOption {
         Self {
             value: value.into(),
             label: label.into(),
+            depth: 0,
         }
+    }
+
+    pub fn with_depth(mut self, depth: usize) -> Self {
+        self.depth = depth;
+        self
     }
 }
 
@@ -127,6 +134,7 @@ pub fn SelectMenu(
                         let option_value = option.value.clone();
                         let active_value = option.value.clone();
                         let select_value = option.value.clone();
+                        let depth = option.depth;
                         view! {
                             <button
                                 type="button"
@@ -138,13 +146,19 @@ pub fn SelectMenu(
                                         "select-menu-option"
                                     }
                                 }
+                                style=format!("--option-depth:{depth}")
                                 aria-selected=move || (value.get() == option_value).to_string()
                                 on:click=move |_| {
                                     value.set(select_value.clone());
                                     open.set(false);
                                 }
                             >
-                                <span>{option.label.clone()}</span>
+                                <span class="select-menu-option-text">
+                                    {(depth > 0).then(|| view! {
+                                        <span class="select-menu-branch" aria-hidden="true">"└"</span>
+                                    })}
+                                    <span>{option.label.clone()}</span>
+                                </span>
                                 <span class="select-menu-check" aria-hidden="true"></span>
                             </button>
                         }

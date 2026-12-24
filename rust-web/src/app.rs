@@ -290,10 +290,27 @@ fn LinkForm(
         .as_ref()
         .and_then(|link| link.description.clone())
         .unwrap_or_default();
-    let initial_category_id = initial
+    let preferred_category_id = initial
         .as_ref()
         .map(|link| link.category_id.clone())
         .unwrap_or_else(|| default_category.clone());
+    let is_editing_initial = initial.is_some();
+    let category_options = category_select_options(
+        &categories,
+        &preferred_category_id,
+        is_editing_initial,
+    );
+    let initial_category_id = if category_options
+        .iter()
+        .any(|option| option.value == preferred_category_id)
+    {
+        preferred_category_id
+    } else {
+        category_options
+            .first()
+            .map(|option| option.value.clone())
+            .unwrap_or(preferred_category_id)
+    };
     let initial_is_private = initial
         .as_ref()
         .and_then(|link| link.is_private)
@@ -473,13 +490,7 @@ fn LinkForm(
                 <SelectMenu
                     value=category_id
                     aria_label="书签分类"
-                    options=Signal::stored(
-                        categories
-                            .clone()
-                            .into_iter()
-                            .map(|category| SelectOption::new(category.id, category.name))
-                            .collect::<Vec<_>>()
-                    )
+                    options=Signal::stored(category_options.clone())
                 />
                 <button
                     type="button"
@@ -764,6 +775,14 @@ fn scroll_to_category_section(category_id: &str) {
     }
 }
 
+fn normalized_parent_id(category: &Category) -> Option<&str> {
+    category
+        .parent_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|parent_id| !parent_id.is_empty())
+}
+
 fn order_categories(categories: &[Category]) -> Vec<Category> {
     let mut ordered = Vec::with_capacity(categories.len());
     let mut visited = HashSet::new();
@@ -776,9 +795,9 @@ fn order_categories(categories: &[Category]) -> Vec<Category> {
                     return false;
                 }
                 match parent_id {
-                    Some(parent_id) => category.parent_id.as_deref() == Some(parent_id),
+                    Some(parent_id) => normalized_parent_id(category) == Some(parent_id),
                     None => {
-                        category.parent_id.is_none()
+                        normalized_parent_id(category).is_none()
                             && !category.is_subcategory.unwrap_or(false)
                     }
                 }
@@ -794,7 +813,7 @@ fn order_categories(categories: &[Category]) -> Vec<Category> {
                 .iter()
                 .filter(|child| {
                     !visited.contains(&child.id)
-                        && child.parent_id.as_deref() == Some(category.id.as_str())
+                        && normalized_parent_id(child) == Some(category.id.as_str())
                 })
                 .collect::<Vec<_>>();
             grandchildren.sort_by_key(|child| category_weight(child));
@@ -816,6 +835,123 @@ fn order_categories(categories: &[Category]) -> Vec<Category> {
     remaining.sort_by_key(category_weight);
     ordered.extend(remaining);
     ordered
+}
+
+fn category_path_names(category: &Category, categories: &[Category]) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut current = Some(category.clone());
+    let mut guard = 0;
+
+    while let Some(item) = current {
+        names.push(item.name.clone());
+        guard += 1;
+        if guard > 16 {
+            break;
+        }
+        current = normalized_parent_id(&item).and_then(|parent_id| {
+            categories
+                .iter()
+                .find(|parent| parent.id == parent_id)
+                .cloned()
+        });
+    }
+
+    names.reverse();
+    names
+}
+
+fn append_category_select_options(
+    parent_id: Option<&str>,
+    depth: usize,
+    categories: &[Category],
+    selected_id: &str,
+    include_selected_parent: bool,
+    visited: &mut HashSet<String>,
+    options: &mut Vec<SelectOption>,
+) {
+    let mut children = categories
+        .iter()
+        .filter(|category| {
+            !visited.contains(&category.id)
+                && match parent_id {
+                    Some(parent_id) => normalized_parent_id(category) == Some(parent_id),
+                    None => {
+                        normalized_parent_id(category).is_none()
+                            && !category.is_subcategory.unwrap_or(false)
+                    }
+                }
+        })
+        .collect::<Vec<_>>();
+    children.sort_by_key(|category| category_weight(category));
+
+    for category in children {
+        visited.insert(category.id.clone());
+
+        let has_children = categories
+            .iter()
+            .any(|child| normalized_parent_id(child) == Some(category.id.as_str()));
+        let is_selected = category.id == selected_id;
+
+        // 与旧版一致：含子分类的父级不作为新增归类项；编辑历史父级书签时保留当前值。
+        let keep_selected_parent = include_selected_parent && is_selected;
+        if depth > 0 || !has_children || keep_selected_parent {
+            let label = if depth == 0 {
+                category.name.clone()
+            } else {
+                category_path_names(category, categories).join(" > ")
+            };
+            options.push(SelectOption::new(category.id.clone(), label).with_depth(depth));
+        }
+
+        append_category_select_options(
+            Some(category.id.as_str()),
+            depth + 1,
+            categories,
+            selected_id,
+            include_selected_parent,
+            visited,
+            options,
+        );
+    }
+}
+
+fn category_select_options(
+    categories: &[Category],
+    selected_id: &str,
+    include_selected_parent: bool,
+) -> Vec<SelectOption> {
+    let mut visited = HashSet::new();
+    let mut options = Vec::with_capacity(categories.len());
+
+    append_category_select_options(
+        None,
+        0,
+        categories,
+        selected_id,
+        include_selected_parent,
+        &mut visited,
+        &mut options,
+    );
+
+    let mut remaining = categories
+        .iter()
+        .filter(|category| !visited.contains(&category.id))
+        .cloned()
+        .collect::<Vec<_>>();
+    remaining.sort_by_key(category_weight);
+
+    for category in remaining {
+        let path = category_path_names(&category, categories);
+        let depth = path.len().saturating_sub(1);
+        let label = if depth == 0 {
+            category.name.clone()
+        } else {
+            path.join(" > ")
+        };
+        options.push(SelectOption::new(category.id.clone(), label).with_depth(depth));
+    }
+
+    options
 }
 
 #[component]
@@ -866,6 +1002,7 @@ fn CategorySection(
     on_select_category: Callback<String>,
 ) -> impl IntoView {
     let parent_id = category.id.clone();
+    let parent_name = category.name.clone();
     let protected = category_is_protected(&category);
     let selected_child = Memo::new({
         let parent_id = parent_id.clone();
@@ -924,18 +1061,6 @@ fn CategorySection(
     });
 
     let total_count = Signal::derive(move || section_links.get().len());
-    let visible_links = Signal::derive(move || match selected_child.get() {
-        Some(child_id) => {
-            let category_list = categories.get();
-            let scope = descendant_ids(&child_id, &category_list);
-            section_links
-                .get()
-                .into_iter()
-                .filter(|link| scope.contains(&link.category_id))
-                .collect::<Vec<_>>()
-        }
-        None => section_links.get(),
-    });
 
     let direct_links = Signal::derive({
         let parent_id = parent_id.clone();
@@ -944,6 +1069,49 @@ fn CategorySection(
                 .get()
                 .into_iter()
                 .filter(|link| link.category_id == parent_id)
+                .collect::<Vec<_>>()
+        }
+    });
+
+    let active_tab_id = Memo::new({
+        let parent_id = parent_id.clone();
+        move |_| {
+            if let Some(child_id) = selected_child.get() {
+                let child_exists = child_tabs
+                    .get()
+                    .iter()
+                    .any(|(child, _)| child.id == child_id);
+                if child_exists {
+                    return child_id;
+                }
+            }
+
+            if !direct_links.get().is_empty() {
+                parent_id.clone()
+            } else {
+                child_tabs
+                    .get()
+                    .first()
+                    .map(|(child, _)| child.id.clone())
+                    .unwrap_or_else(|| parent_id.clone())
+            }
+        }
+    });
+
+    let visible_links = Signal::derive({
+        let parent_id = parent_id.clone();
+        move || {
+            let active_id = active_tab_id.get();
+            if active_id == parent_id {
+                return direct_links.get();
+            }
+
+            let category_list = categories.get();
+            let scope = descendant_ids(&active_id, &category_list);
+            section_links
+                .get()
+                .into_iter()
+                .filter(|link| scope.contains(&link.category_id))
                 .collect::<Vec<_>>()
         }
     });
@@ -1056,51 +1224,69 @@ fn CategorySection(
                     .into_any();
                 }
 
-                let all_tab_parent = tabs_parent.clone();
+                let parent_tab_id = tabs_parent.clone();
+                let parent_tab_name = parent_name.clone();
                 view! {
                     <>
-                        {(!child_tabs.get().is_empty()).then(|| view! {
-                            <div class="subcategory-tabs" role="tablist" aria-label="子分类">
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    class=move || if selected_child.get().is_none() { "active" } else { "" }
-                                    on:click=move |_| {
-                                        active_parent.set(all_tab_parent.clone());
-                                        active_child.set(None);
-                                    }
-                                >
-                                    <span>"全部"</span>
-                                    <span class="subcategory-count">{move || total_count.get()}</span>
-                                </button>
-                                <For
-                                    each=move || child_tabs.get()
-                                    key=|(child, _)| child.id.clone()
-                                    children=move |(child, count)| {
-                                        let tab_id = child.id.clone();
-                                        let active_tab_id = tab_id.clone();
-                                        view! {
-                                            <button
-                                                type="button"
-                                                role="tab"
-                                                class=move || {
-                                                    if selected_child.get().as_deref() == Some(active_tab_id.as_str()) {
-                                                        "active"
-                                                    } else {
-                                                        ""
+                        {(!child_tabs.get().is_empty()).then(move || {
+                            let parent_tab_id = parent_tab_id.clone();
+                            let parent_tab_name = parent_tab_name.clone();
+                            view! {
+                                <div class="subcategory-tabs" role="tablist" aria-label="子分类">
+                                    {(!direct_links.get().is_empty()).then({
+                                        let parent_tab_id = parent_tab_id.clone();
+                                        let parent_tab_name = parent_tab_name.clone();
+                                        move || {
+                                            let tab_id = parent_tab_id.clone();
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    role="tab"
+                                                    class=move || {
+                                                        if active_tab_id.get() == tab_id { "active" } else { "" }
                                                     }
-                                                }
-                                                on:click=move |_| {
-                                                    on_select_category.run(tab_id.clone());
-                                                }
-                                            >
-                                                <span>{child.name.clone()}</span>
-                                                <span class="subcategory-count">{count}</span>
-                                            </button>
+                                                    on:click=move |_| {
+                                                        active_parent.set(parent_tab_id.clone());
+                                                        active_child.set(None);
+                                                    }
+                                                >
+                                                    <span>{parent_tab_name.clone()}</span>
+                                                    <span class="subcategory-count">
+                                                        {move || direct_links.get().len()}
+                                                    </span>
+                                                </button>
+                                            }
                                         }
-                                    }
-                                />
-                            </div>
+                                    })}
+                                    <For
+                                        each=move || child_tabs.get()
+                                        key=|(child, _)| child.id.clone()
+                                        children=move |(child, count)| {
+                                            let tab_id = child.id.clone();
+                                            let active_tab_value = tab_id.clone();
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    role="tab"
+                                                    class=move || {
+                                                        if active_tab_id.get() == active_tab_value {
+                                                            "active"
+                                                        } else {
+                                                            ""
+                                                        }
+                                                    }
+                                                    on:click=move |_| {
+                                                        on_select_category.run(tab_id.clone());
+                                                    }
+                                                >
+                                                    <span>{child.name.clone()}</span>
+                                                    <span class="subcategory-count">{count}</span>
+                                                </button>
+                                            }
+                                        }
+                                    />
+                                </div>
+                            }
                         })}
                         <BookmarkGrid
                             links=visible_links
@@ -3021,6 +3207,13 @@ pub fn App() -> impl IntoView {
                         }
                     ></button>
                 })}
+                <button
+                    type="button"
+                    class="fab fab-secondary mobile-drawer-fab"
+                    title="打开分类目录"
+                    aria-label="打开分类目录"
+                    on:click=move |_| mobile_nav_open.set(true)
+                ></button>
                 <button
                     type="button"
                     class="fab fab-secondary theme-fab"
