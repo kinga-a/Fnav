@@ -232,6 +232,53 @@ button { cursor: pointer; }
 .add-form textarea:focus {
   border-color: #93c5fd; background: white;
 }
+.extract-desc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 13px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #f8fbff;
+  color: #2563eb;
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.extract-desc-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.extract-desc-btn:active:not(:disabled) { transform: scale(.985); }
+.extract-desc-icon {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.extract-desc-btn.is-loading .extract-desc-icon {
+  border: 2px solid rgba(37, 99, 235, .22);
+  border-top-color: #2563eb;
+  border-radius: 50%;
+  background: transparent;
+  -webkit-mask: none;
+  mask: none;
+  animation: spin .7s linear infinite;
+}
+.form-inline-message {
+  margin: -2px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.form-inline-message.is-success { color: #16a34a; }
+.form-inline-message.is-error { color: #dc2626; }
 .link-icon-editor {
   display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px;
   align-items: end; margin-bottom: 12px;
@@ -441,6 +488,23 @@ button { cursor: pointer; }
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.card-private-lock {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  z-index: 2;
+  width: 13px;
+  height: 13px;
+  opacity: .68;
+  pointer-events: none;
+}
+.link-card.is-private.detailed .link-title-line { padding-right: 20px; }
+.link-card.is-private.compact .card-private-lock {
+  top: 6px;
+  right: 6px;
+  width: 12px;
+  height: 12px;
 }
 
 /* 长方形 / 正方形卡片样式切换 */
@@ -743,6 +807,18 @@ button { cursor: pointer; }
 }
 [data-theme="dark"] .nav-item.is-child { color: #94a3b8; }
 [data-theme="dark"] .nav-item.is-child .nav-label::before { color: #64748b; }
+[data-theme="dark"] .nav-branch-caret { color: #64748b; }
+[data-theme="dark"] .extract-desc-btn {
+  background: rgba(37, 99, 235, .14);
+  border-color: rgba(96, 165, 250, .22);
+  color: #93c5fd;
+}
+[data-theme="dark"] .extract-desc-btn:hover:not(:disabled) {
+  background: rgba(37, 99, 235, .22);
+  border-color: rgba(96, 165, 250, .36);
+}
+[data-theme="dark"] .form-inline-message.is-success { color: #4ade80; }
+[data-theme="dark"] .form-inline-message.is-error { color: #fca5a5; }
 
 [data-theme="dark"] .login-card,
 [data-theme="dark"] .auth-status,
@@ -1149,6 +1225,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   mask: var(--i-lock) center / contain no-repeat;
 }
 .nav-label + .nav-lock { margin-left: -3px; }
+.nav-branch-caret {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin-left: -2px;
+  color: #a3b1c4;
+  background: currentColor;
+  -webkit-mask: var(--i-down) center / contain no-repeat;
+  mask: var(--i-down) center / contain no-repeat;
+  transform: rotate(0deg);
+  transition: transform .18s ease, color .18s ease;
+}
+.nav-branch-caret.is-collapsed { transform: rotate(-90deg); }
+.nav-item:hover .nav-branch-caret { color: #718096; }
+.nav-item.active .nav-branch-caret { color: currentColor; opacity: .68; }
 
 @media (min-width: 761px) {
   .sidebar {

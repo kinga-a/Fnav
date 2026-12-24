@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use gloo_net::http::{Request, RequestBuilder};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use wasm_bindgen::JsValue;
 use web_sys::{window, Storage};
@@ -214,6 +214,50 @@ pub async fn fetch_daily_poem() -> Option<String> {
     } else {
         Some(content)
     }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LinkMetadata {
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+pub async fn fetch_link_metadata(raw_url: &str) -> Result<LinkMetadata, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("请先填写链接地址".to_string());
+    }
+
+    let normalized = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+    let request_url = format!(
+        "/api/metadata?url={}",
+        js_sys::encode_uri_component(&normalized)
+    );
+
+    let response = Request::get(&request_url)
+        .send()
+        .await
+        .map_err(|e| format!("提取描述网络失败：{e}"))?;
+
+    if !response.ok() {
+        if let Ok(data) = response.json::<LinkMetadata>().await {
+            if let Some(error) = data.error.filter(|value| !value.trim().is_empty()) {
+                return Err(error);
+            }
+        }
+        return Err("提取失败，该网站可能禁止访问".to_string());
+    }
+
+    response
+        .json::<LinkMetadata>()
+        .await
+        .map_err(|e| format!("网页信息解析失败：{e}"))
 }
 
 pub async fn unlock_category(

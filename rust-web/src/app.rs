@@ -109,11 +109,16 @@ fn LinkCard(
     view! {
         <div
             class=move || {
+                let mut classes = vec!["link-card"];
                 if view_mode.get() == "compact" {
-                    "link-card compact"
+                    classes.push("compact");
                 } else {
-                    "link-card detailed"
+                    classes.push("detailed");
                 }
+                if link.is_private.unwrap_or(false) {
+                    classes.push("is-private");
+                }
+                classes.join(" ")
             }
             on:contextmenu=move |event| {
                 if auth_token.get_untracked().is_none() {
@@ -163,6 +168,9 @@ fn LinkCard(
                 }
             }
         >
+            {link.is_private.unwrap_or(false).then(|| view! {
+                <span class="private-lock card-private-lock" title="私人书签" aria-label="私人书签"></span>
+            })}
             <a
                 class="link-main"
                 href=link.url
@@ -184,9 +192,6 @@ fn LinkCard(
                 </div>
                 <div class="link-text">
                     <div class="link-title-line">
-                        {link.is_private.unwrap_or(false).then(|| view! {
-                            <span class="private-lock" title="私人书签" aria-hidden="true"></span>
-                        })}
                         <span class="link-title">{link.title}</span>
                     </div>
                     {(!description.is_empty()).then(|| view! {
@@ -317,6 +322,46 @@ fn LinkForm(
     let preview_icon = existing_icon.clone();
     let submit_icon = existing_icon;
     let submit_id = editing_id.clone();
+    let extracting_metadata = RwSignal::new(false);
+    let metadata_message = RwSignal::new(None::<(String, bool)>);
+
+    let extract_description = move |_| {
+        if extracting_metadata.get_untracked() {
+            return;
+        }
+
+        let raw_url = url.get().trim().to_string();
+        if raw_url.is_empty() {
+            metadata_message.set(Some(("请先填写链接地址，再提取描述。".to_string(), true)));
+            return;
+        }
+
+        extracting_metadata.set(true);
+        metadata_message.set(None);
+        spawn_local(async move {
+            match api::fetch_link_metadata(&raw_url).await {
+                Ok(metadata) => {
+                    let description_value = metadata
+                        .description
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string();
+                    if description_value.is_empty() {
+                        metadata_message.set(Some((
+                            "该网页没有提供可提取的描述信息。".to_string(),
+                            false,
+                        )));
+                    } else {
+                        description.set(description_value);
+                        metadata_message
+                            .set(Some(("已提取网页描述，可继续编辑。".to_string(), false)));
+                    }
+                }
+                Err(error) => metadata_message.set(Some((error, true))),
+            }
+            extracting_metadata.set(false);
+        });
+    };
 
     let icon_preview = Memo::new(move |_| {
         if source.get() == "custom" {
@@ -409,7 +454,7 @@ fn LinkForm(
                 prop:value=move || description.get()
                 on:input=move |ev| description.set(event_target_value(&ev))
             ></textarea>
-            <div class="form-row">
+            <div class="form-row category-extract-row">
                 <select
                     prop:value=move || category_id.get()
                     on:change=move |ev| category_id.set(event_target_value(&ev))
@@ -420,7 +465,29 @@ fn LinkForm(
                         }
                     }).collect::<Vec<_>>()}
                 </select>
+                <button
+                    type="button"
+                    class=move || {
+                        if extracting_metadata.get() {
+                            "extract-desc-btn is-loading"
+                        } else {
+                            "extract-desc-btn"
+                        }
+                    }
+                    disabled=move || extracting_metadata.get()
+                    on:click=extract_description
+                >
+                    <span class="extract-desc-icon" aria-hidden="true"></span>
+                    {move || if extracting_metadata.get() { "正在提取…" } else { "提取链接描述" }}
+                </button>
             </div>
+            {move || metadata_message.get().map(|(message, is_error)| {
+                view! {
+                    <div class=if is_error { "form-inline-message is-error" } else { "form-inline-message is-success" }>
+                        {message}
+                    </div>
+                }
+            })}
             <div class="form-check-row">
                 <label class="check-toggle">
                     <input
@@ -587,6 +654,9 @@ fn CategoryNav(
                     if child {
                         classes.push("is-child");
                     }
+                    if has_children {
+                        classes.push("has-children");
+                    }
                     if has_children && !collapsed.get() {
                         classes.push("is-expanded");
                     }
@@ -600,6 +670,16 @@ fn CategoryNav(
                 <span class="nav-label">{label}</span>
                 {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-count">{count}</span>
+                {has_children.then(|| view! {
+                    <span
+                        class=move || if collapsed.get() {
+                            "nav-branch-caret is-collapsed"
+                        } else {
+                            "nav-branch-caret"
+                        }
+                        aria-hidden="true"
+                    ></span>
+                })}
             </button>
         </div>
     }
