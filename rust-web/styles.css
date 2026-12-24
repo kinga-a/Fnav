@@ -3153,27 +3153,30 @@ button.search-icon.search-submit:hover { color: var(--blue); }
     padding-bottom: calc(222px + env(safe-area-inset-bottom));
   }
   .content-toolbar {
-    flex-wrap: wrap;
-    gap: 9px;
+    flex-wrap: nowrap;
+    gap: 8px;
     margin-bottom: 14px;
   }
   .content-toolbar .mobile-nav-btn {
     display: grid;
-    order: 1;
+    flex: 0 0 40px;
     width: 40px;
     height: 40px;
   }
-  .content-toolbar .view-toggle {
-    order: 2;
-    margin-left: auto;
-  }
   .content-search {
-    order: 3;
-    flex: 1 1 100%;
+    order: initial;
+    flex: 1 1 0;
+    min-width: 0;
     max-width: none;
   }
   .content-search input {
-    height: 44px;
+    height: 40px;
+    min-width: 0;
+  }
+  .content-toolbar .view-toggle {
+    order: initial;
+    flex: 0 0 auto;
+    margin-left: 0;
   }
 
   .sidebar {

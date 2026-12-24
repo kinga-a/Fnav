@@ -13,6 +13,8 @@ use crate::types::{
 pub const AUTH_TOKEN_KEY: &str = "cloudnav_auth_token";
 pub const CACHE_KEY: &str = "cloudnav_data_cache";
 pub const CATEGORY_TOKENS_KEY: &str = "category_unlock_tokens";
+pub const PENDING_LINK_GROUPS_KEY: &str = "fnav_pending_link_groups";
+pub const PENDING_CATEGORIES_KEY: &str = "fnav_pending_categories";
 
 pub fn local_storage() -> Option<Storage> {
     window().and_then(|w| w.local_storage().ok()).flatten()
@@ -96,6 +98,47 @@ pub fn save_category_token(category_id: &str, token: &str) {
 pub fn clear_category_tokens() {
     if let Some(storage) = local_storage() {
         let _ = storage.remove_item(CATEGORY_TOKENS_KEY);
+    }
+}
+
+pub fn pending_link_groups() -> HashMap<String, Vec<LinkItem>> {
+    local_storage()
+        .and_then(|storage| storage.get_item(PENDING_LINK_GROUPS_KEY).ok().flatten())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn write_pending_link_groups(groups: &HashMap<String, Vec<LinkItem>>) {
+    if let Some(storage) = local_storage() {
+        if groups.is_empty() {
+            let _ = storage.remove_item(PENDING_LINK_GROUPS_KEY);
+        } else if let Ok(raw) = serde_json::to_string(groups) {
+            let _ = storage.set_item(PENDING_LINK_GROUPS_KEY, &raw);
+        }
+    }
+}
+
+pub fn pending_categories() -> Vec<Category> {
+    local_storage()
+        .and_then(|storage| storage.get_item(PENDING_CATEGORIES_KEY).ok().flatten())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn write_pending_categories(categories: Option<&[Category]>) {
+    let Some(storage) = local_storage() else {
+        return;
+    };
+
+    match categories.filter(|items| !items.is_empty()) {
+        Some(items) => {
+            if let Ok(raw) = serde_json::to_string(items) {
+                let _ = storage.set_item(PENDING_CATEGORIES_KEY, &raw);
+            }
+        }
+        None => {
+            let _ = storage.remove_item(PENDING_CATEGORIES_KEY);
+        }
     }
 }
 

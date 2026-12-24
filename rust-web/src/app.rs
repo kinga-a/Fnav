@@ -1974,13 +1974,20 @@ fn CategoryManagerModal(
 #[component]
 pub fn App() -> impl IntoView {
     let initial_cache = api::read_cache().unwrap_or_default();
+    let initial_pending_link_groups = api::pending_link_groups();
+    let has_pending_link_groups = !initial_pending_link_groups.is_empty();
+    let initial_pending_categories = api::pending_categories();
+    let has_pending_categories = !initial_pending_categories.is_empty();
+    let has_pending_local_changes = has_pending_link_groups || has_pending_categories;
     let token = RwSignal::new(api::get_token());
-    let links = RwSignal::new(initial_cache.links);
-    let categories = RwSignal::new(initial_cache.categories);
+    let links = RwSignal::new(initial_cache.links.clone());
+    let categories = RwSignal::new(initial_cache.categories.clone());
     let loading = RwSignal::new(links.get_untracked().is_empty());
     let error = RwSignal::new(None::<String>);
     let save_error = RwSignal::new(None::<String>);
-    let pending_snapshot = RwSignal::new(None::<CacheData>);
+    let pending_snapshot = RwSignal::new(
+        has_pending_local_changes.then(|| initial_cache.clone()),
+    );
     let needs_login = RwSignal::new(false);
     let show_login = RwSignal::new(false);
     let active = RwSignal::new("all".to_string());
@@ -2030,6 +2037,10 @@ pub fn App() -> impl IntoView {
     let mobile_nav_open = RwSignal::new(false);
     let unlock_target = RwSignal::new(None::<Category>);
     let category_tokens = RwSignal::new(api::category_tokens());
+    let pending_link_groups = RwSignal::new(initial_pending_link_groups);
+    let pending_categories = RwSignal::new(
+        has_pending_categories.then(|| initial_pending_categories),
+    );
     let reload = RwSignal::new(0_u64);
 
     let sync_cloud = move |snapshot: CacheData| {
@@ -2066,17 +2077,6 @@ pub fn App() -> impl IntoView {
                 Err(message) => save_error.set(Some(message.to_string())),
             }
         });
-    };
-
-    let persist = move |next_links: Vec<LinkItem>, next_categories: Vec<Category>| {
-        links.set(next_links.clone());
-        categories.set(next_categories.clone());
-        let snapshot = CacheData {
-            links: next_links,
-            categories: next_categories,
-        };
-        api::write_cache(&snapshot);
-        sync_cloud(snapshot);
     };
 
     let restore_backup = Callback::new(
@@ -2147,6 +2147,101 @@ pub fn App() -> impl IntoView {
         },
     );
 
+    let flush_pending_categories = move || {
+        let Some(categories) = pending_categories.get_untracked() else {
+            return;
+        };
+
+        let Some(auth_token) = token.get().filter(|token| !token.is_empty()) else {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("当前未登录，分类修改已保存在本机，登录后会自动同步。".to_string()));
+            return;
+        };
+
+        spawn_local(async move {
+            match api::save_categories(&auth_token, &categories).await {
+                Ok(()) => {
+                    pending_categories.set(None);
+                    api::write_pending_categories(None);
+
+                    if pending_link_groups.get_untracked().is_empty() {
+                        pending_snapshot.set(None);
+                        save_error.set(None);
+                        reload.update(|value| *value += 1);
+                    }
+                }
+                Err(SaveError::Unauthorized) => {
+                    api::clear_token();
+                    token.set(None);
+                    needs_login.set(true);
+                    show_login.set(true);
+                    save_error.set(Some(SaveError::Unauthorized.to_string()));
+                }
+                Err(message) => save_error.set(Some(message.to_string())),
+            }
+        });
+    };
+
+    let flush_pending_link_groups = move || {
+        let groups = pending_link_groups.get_untracked();
+        if groups.is_empty() {
+            return;
+        }
+
+        let Some(auth_token) = token.get().filter(|token| !token.is_empty()) else {
+            needs_login.set(true);
+            show_login.set(true);
+            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
+            return;
+        };
+
+        let ordered_groups = groups.into_iter().collect::<Vec<_>>();
+        spawn_local(async move {
+            let mut failed: Option<SaveError> = None;
+            let mut succeeded = Vec::new();
+
+            for (category_id, group) in ordered_groups {
+                match api::save_category_links(&auth_token, &category_id, &group).await {
+                    Ok(()) => succeeded.push(category_id),
+                    Err(error) => {
+                        failed = Some(error);
+                        break;
+                    }
+                }
+            }
+
+            pending_link_groups.update(|groups| {
+                for category_id in &succeeded {
+                    groups.remove(category_id);
+                }
+                api::write_pending_link_groups(groups);
+            });
+
+            match failed {
+                None => {
+                    if pending_link_groups.get_untracked().is_empty() {
+                        if pending_categories.get_untracked().is_some() {
+                            flush_pending_categories();
+                        } else {
+                            pending_snapshot.set(None);
+                            save_error.set(None);
+                            reload.update(|value| *value += 1);
+                        }
+                    }
+                }
+                Some(SaveError::Unauthorized) => {
+                    api::clear_token();
+                    token.set(None);
+                    needs_login.set(true);
+                    show_login.set(true);
+                    save_error.set(Some(SaveError::Unauthorized.to_string()));
+                }
+                Some(message) => save_error.set(Some(message.to_string())),
+            }
+        });
+    };
+
     let persist_links = move |next_links: Vec<LinkItem>, changed_category_ids: Vec<String>| {
         links.set(next_links.clone());
         let snapshot = CacheData {
@@ -2156,19 +2251,6 @@ pub fn App() -> impl IntoView {
         api::write_cache(&snapshot);
         pending_snapshot.set(Some(snapshot));
         save_error.set(None);
-
-        let Some(auth_token) = token.get() else {
-            needs_login.set(true);
-            show_login.set(true);
-            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
-            return;
-        };
-        if auth_token.is_empty() {
-            needs_login.set(true);
-            show_login.set(true);
-            save_error.set(Some("当前未登录，修改已保存在本机，登录后会自动同步。".to_string()));
-            return;
-        }
 
         let mut category_ids = changed_category_ids;
         category_ids.sort();
@@ -2185,32 +2267,48 @@ pub fn App() -> impl IntoView {
             })
             .collect::<Vec<_>>();
 
-        spawn_local(async move {
-            let mut failed: Option<SaveError> = None;
+        pending_link_groups.update(|pending| {
             for (category_id, group) in groups {
-                if let Err(error) =
-                    api::save_category_links(&auth_token, &category_id, &group).await
-                {
-                    failed = Some(error);
-                    break;
-                }
+                pending.insert(category_id, group);
             }
-
-            match failed {
-                None => {
-                    pending_snapshot.set(None);
-                    save_error.set(None);
-                }
-                Some(SaveError::Unauthorized) => {
-                    api::clear_token();
-                    token.set(None);
-                    needs_login.set(true);
-                    show_login.set(true);
-                    save_error.set(Some(SaveError::Unauthorized.to_string()));
-                }
-                Some(message) => save_error.set(Some(message.to_string())),
-            }
+            api::write_pending_link_groups(pending);
         });
+
+        flush_pending_link_groups();
+    };
+
+    let persist_category_changes = move |
+        next_links: Vec<LinkItem>,
+        next_categories: Vec<Category>,
+        changed_link_groups: HashMap<String, Vec<LinkItem>>,
+    | {
+        links.set(next_links.clone());
+        categories.set(next_categories.clone());
+        let snapshot = CacheData {
+            links: next_links,
+            categories: next_categories.clone(),
+        };
+        api::write_cache(&snapshot);
+        pending_snapshot.set(Some(snapshot));
+        save_error.set(None);
+
+        if !changed_link_groups.is_empty() {
+            pending_link_groups.update(|pending| {
+                for (category_id, group) in changed_link_groups {
+                    pending.insert(category_id, group);
+                }
+                api::write_pending_link_groups(pending);
+            });
+        }
+
+        pending_categories.set(Some(next_categories.clone()));
+        api::write_pending_categories(Some(&next_categories));
+
+        if !pending_link_groups.get_untracked().is_empty() {
+            flush_pending_link_groups();
+        } else {
+            flush_pending_categories();
+        }
     };
 
     Effect::new(move |_| {
@@ -2352,8 +2450,16 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         if token.get().is_some() {
             show_login.set(false);
-            save_error.set(None);
-            if let Some(snapshot) = pending_snapshot.get_untracked() {
+            if pending_link_groups.get_untracked().is_empty()
+                && pending_categories.get_untracked().is_none()
+            {
+                save_error.set(None);
+            }
+            if !pending_link_groups.get_untracked().is_empty() {
+                flush_pending_link_groups();
+            } else if pending_categories.get_untracked().is_some() {
+                flush_pending_categories();
+            } else if let Some(snapshot) = pending_snapshot.get_untracked() {
                 sync_cloud(snapshot);
             }
         }
@@ -3022,8 +3128,13 @@ pub fn App() -> impl IntoView {
             .collect::<HashSet<_>>();
         let removed_ids = old_ids.difference(&new_ids).cloned().collect::<HashSet<_>>();
 
-        let next_links = links
-            .get_untracked()
+        let old_links = links.get_untracked();
+        let old_category_by_link = old_links
+            .iter()
+            .map(|link| (link.id.clone(), link.category_id.clone()))
+            .collect::<HashMap<_, _>>();
+
+        let next_links = old_links
             .into_iter()
             .map(|mut link| {
                 if removed_ids.contains(&link.category_id) {
@@ -3033,7 +3144,30 @@ pub fn App() -> impl IntoView {
             })
             .collect::<Vec<_>>();
 
-        persist(next_links, next_categories);
+        let mut affected_category_ids = HashSet::new();
+        for link in &next_links {
+            let previous_category_id = old_category_by_link.get(&link.id);
+            if previous_category_id != Some(&link.category_id) {
+                affected_category_ids.insert(link.category_id.clone());
+                if let Some(previous_id) = previous_category_id {
+                    affected_category_ids.insert(previous_id.clone());
+                }
+            }
+        }
+
+        let changed_link_groups = affected_category_ids
+            .into_iter()
+            .map(|category_id| {
+                let group = next_links
+                    .iter()
+                    .filter(|link| link.category_id == category_id)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                (category_id, group)
+            })
+            .collect::<HashMap<_, _>>();
+
+        persist_category_changes(next_links, next_categories, changed_link_groups);
         show_categories.set(false);
     });
 
@@ -3052,7 +3186,11 @@ pub fn App() -> impl IntoView {
     let close_unlock = Callback::new(move |_: ()| unlock_target.set(None));
 
     let retry_sync = move |_| {
-        if let Some(snapshot) = pending_snapshot.get_untracked() {
+        if !pending_link_groups.get_untracked().is_empty() {
+            flush_pending_link_groups();
+        } else if pending_categories.get_untracked().is_some() {
+            flush_pending_categories();
+        } else if let Some(snapshot) = pending_snapshot.get_untracked() {
             sync_cloud(snapshot);
         }
     };
@@ -3230,7 +3368,10 @@ pub fn App() -> impl IntoView {
         });
     });
 
-    let open_login = Callback::new(move |_: ()| show_login.set(true));
+    let open_login = Callback::new(move |_: ()| {
+        mobile_nav_open.set(false);
+        show_login.set(true);
+    });
     let cancel_login = Callback::new(move |_: ()| show_login.set(false));
     let logout = Callback::new(move |_: ()| {
         let public_categories = categories.get_untracked();
