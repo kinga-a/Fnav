@@ -1530,6 +1530,7 @@ pub fn App() -> impl IntoView {
     let show_login = RwSignal::new(false);
     let active = RwSignal::new("all".to_string());
     let query = RwSignal::new(String::new());
+    let show_search_engines = RwSignal::new(false);
     let card_view = RwSignal::new(initial_card_view());
     let theme = RwSignal::new(initial_theme());
     let subcategory_layout = RwSignal::new(initial_preference(
@@ -1555,6 +1556,7 @@ pub fn App() -> impl IntoView {
     let settings_message = RwSignal::new(None::<String>);
     let active_child_tab = RwSignal::new(None::<String>);
     let collapsed_categories = RwSignal::new(HashSet::<String>::new());
+    let default_collapse_applied = RwSignal::new(false);
     let show_settings = RwSignal::new(false);
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
@@ -2053,6 +2055,33 @@ pub fn App() -> impl IntoView {
             .collect::<Vec<_>>()
     });
 
+    Effect::new(move |_| {
+        if default_collapse_applied.get_untracked() {
+            return;
+        }
+
+        let root_ids = categories
+            .get()
+            .into_iter()
+            .filter(|category| {
+                let is_root = category
+                    .parent_id
+                    .as_deref()
+                    .map_or(true, |parent_id| parent_id.is_empty())
+                    && !category.is_subcategory.unwrap_or(false);
+                is_root
+            })
+            .map(|category| category.id)
+            .collect::<HashSet<_>>();
+
+        if root_ids.is_empty() {
+            return;
+        }
+
+        collapsed_categories.set(root_ids);
+        default_collapse_applied.set(true);
+    });
+
     let editing_link = Memo::new(move |_| {
         let id = editing_id.get()?;
         links.get().into_iter().find(|link| link.id == id)
@@ -2405,6 +2434,16 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    let select_search_engine = Callback::new(move |engine: String| {
+        search_engine.set(engine.clone());
+        show_search_engines.set(false);
+
+        let keyword = query.get().trim().to_string();
+        if !keyword.is_empty() && engine != "internal" {
+            execute_search.run(());
+        }
+    });
+
     let save_preferences = Callback::new(move |_| {
         let Some(auth_token) = token.get() else {
             settings_message.set(Some("浏览偏好已保存在本机；登录管理员后可同步登录安全与搜索配置。".to_string()));
@@ -2664,12 +2703,58 @@ pub fn App() -> impl IntoView {
                         <div class="search content-search">
                             <button
                                 type="button"
-                                class="search-icon search-submit"
-                                aria-label="执行搜索"
-                                on:click=move |_| execute_search.run(())
-                            >
-                                "⌕"
-                            </button>
+                                class="search-icon search-submit search-engine-trigger"
+                                aria-haspopup="menu"
+                                aria-expanded=move || show_search_engines.get().to_string()
+                                aria-label=move || {
+                                    let engine_name = SEARCH_ENGINES
+                                        .iter()
+                                        .find(|(id, _, _)| *id == search_engine.get().as_str())
+                                        .map(|(_, name, _)| *name)
+                                        .unwrap_or("搜索引擎");
+                                    format!("当前为{engine_name}，点击切换搜索引擎")
+                                }
+                                title="切换搜索引擎"
+                                on:click=move |_| {
+                                    show_search_engines.update(|open| *open = !*open);
+                                }
+                            ></button>
+                            {move || show_search_engines.get().then(|| view! {
+                                <div
+                                    class="search-engine-dismiss"
+                                    aria-hidden="true"
+                                    on:click=move |_| show_search_engines.set(false)
+                                ></div>
+                                <div class="search-engine-menu" role="menu" aria-label="选择搜索引擎">
+                                    {SEARCH_ENGINES.iter().map(|(id, name, _)| {
+                                        let engine_id = id.to_string();
+                                        let active_id = engine_id.clone();
+                                        let select_id = engine_id.clone();
+                                        view! {
+                                            <button
+                                                type="button"
+                                                role="menuitemradio"
+                                                class=move || {
+                                                    if search_engine.get() == active_id {
+                                                        "search-engine-option is-active"
+                                                    } else {
+                                                        "search-engine-option"
+                                                    }
+                                                }
+                                                aria-checked=move || {
+                                                    (search_engine.get() == engine_id).to_string()
+                                                }
+                                                on:click=move |_| {
+                                                    select_search_engine.run(select_id.clone());
+                                                }
+                                            >
+                                                <span>{name.to_string()}</span>
+                                                <span class="search-engine-check" aria-hidden="true"></span>
+                                            </button>
+                                        }
+                                    }).collect::<Vec<_>>()}
+                                </div>
+                            })}
                             <input
                                 type="search"
                                 placeholder=move || {
