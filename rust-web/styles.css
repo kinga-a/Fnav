@@ -18,6 +18,13 @@ body {
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   background: var(--bg);
   color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+body[data-fnav-scroll-lock] {
+  overscroll-behavior: none;
+}
+html[data-fnav-instant-scroll] {
+  scroll-behavior: auto !important;
 }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
@@ -3228,4 +3235,55 @@ button.search-icon.search-submit:hover { color: var(--blue); }
 
 [data-theme="dark"] .sidebar-account-btn:hover {
   background: rgba(37, 99, 235, .28);
+}
+
+/* iOS Safari / Chrome / Via 滚动边界与旧视口单位兼容 */
+.sidebar .nav-list,
+.link-modal,
+.settings-modal,
+.category-list,
+.select-menu-options {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.topbar { -webkit-backdrop-filter: blur(14px); }
+.modal-backdrop { -webkit-backdrop-filter: blur(7px); }
+.sidebar-backdrop { -webkit-backdrop-filter: blur(4px); }
+.link-modal .form-actions { -webkit-backdrop-filter: blur(10px); }
+
+@supports not (height: 100dvh) {
+  .app { min-height: 100vh; }
+  .sidebar { height: 100vh; }
+  .settings-modal { max-height: 86vh; }
+  .category-modal { max-height: 88vh; }
+  .link-modal { max-height: 90vh; }
+
+  @media (max-width: 760px) {
+    .category-modal { max-height: 94vh; }
+    .link-modal { max-height: 92vh; }
+  }
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sidebar .nav-list {
+    flex: 0 0 auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .sidebar-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    margin-top: auto;
+    background: var(--panel);
+    box-shadow: 0 -10px 24px rgba(15, 23, 42, .06);
+  }
 }

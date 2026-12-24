@@ -2294,6 +2294,60 @@ pub fn App() -> impl IntoView {
         let _ = link.set_attribute("href", &href);
     });
 
+    let overlay_scroll_locked = Memo::new(move |_| {
+        mobile_nav_open.get()
+            || show_form.get()
+            || show_settings.get()
+            || show_login.get()
+            || show_categories.get()
+            || unlock_target.get().is_some()
+    });
+    let locked_scroll_y = StoredValue::new(None::<f64>);
+
+    Effect::new(move |_| {
+        let locked = overlay_scroll_locked.get();
+        let Some(browser_window) = window() else {
+            return;
+        };
+        let Some(document) = browser_window.document() else {
+            return;
+        };
+        let Some(body) = document.body() else {
+            return;
+        };
+
+        if locked {
+            if locked_scroll_y.get_value().is_none() {
+                let scroll_y = browser_window.scroll_y().unwrap_or(0.0);
+                locked_scroll_y.set_value(Some(scroll_y));
+
+                let style = body.style();
+                let _ = style.set_property("position", "fixed");
+                let _ = style.set_property("top", &format!("-{scroll_y}px"));
+                let _ = style.set_property("left", "0");
+                let _ = style.set_property("right", "0");
+                let _ = style.set_property("width", "100%");
+                let _ = style.set_property("overflow", "hidden");
+                let _ = body.set_attribute("data-fnav-scroll-lock", "");
+            }
+        } else if let Some(scroll_y) = locked_scroll_y.get_value() {
+            let style = body.style();
+            for property in ["position", "top", "left", "right", "width", "overflow"] {
+                let _ = style.remove_property(property);
+            }
+            let _ = body.remove_attribute("data-fnav-scroll-lock");
+            locked_scroll_y.set_value(None);
+
+            if let Some(html) = document.document_element() {
+                let _ = html.set_attribute("data-fnav-instant-scroll", "");
+            }
+            let _ = browser_window.scroll_to_with_x_and_y(0.0, scroll_y);
+            if let Some(html) = document.document_element() {
+                let _ = html.remove_attribute("data-fnav-instant-scroll");
+            }
+        }
+    });
+
     Effect::new(move |_| {
         let Some(browser_window) = window() else {
             return;
@@ -3739,6 +3793,8 @@ pub fn App() -> impl IntoView {
                                     </label>
                                 </section>
 
+                                <SecuritySection token=token />
+
                                 <section class="settings-section">
                                     <h3>"管理员与同步"</h3>
                                     <div class="settings-row">
@@ -3827,7 +3883,6 @@ pub fn App() -> impl IntoView {
                                     token=token
                                     on_restore=restore_backup
                                 />
-                                <SecuritySection token=token />
                             </div>
                         </div>
                     }
