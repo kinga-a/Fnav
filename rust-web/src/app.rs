@@ -65,6 +65,7 @@ struct LinkFormInput {
     pinned: bool,
     icon: Option<String>,
     icon_type: String,
+    keep_open: bool,
 }
 
 #[component]
@@ -294,12 +295,7 @@ fn LinkForm(
         .as_ref()
         .map(|link| link.category_id.clone())
         .unwrap_or_else(|| default_category.clone());
-    let is_editing_initial = initial.is_some();
-    let category_options = category_select_options(
-        &categories,
-        &preferred_category_id,
-        is_editing_initial,
-    );
+    let category_options = category_select_options(&categories);
     let initial_category_id = if category_options
         .iter()
         .any(|option| option.value == preferred_category_id)
@@ -341,6 +337,7 @@ fn LinkForm(
     let submit_id = editing_id.clone();
     let extracting_metadata = RwSignal::new(false);
     let metadata_message = RwSignal::new(None::<(String, bool)>);
+    let batch_mode = RwSignal::new(false);
 
     Effect::new(move |_| {
         let is_dirty = title.get() != initial_title
@@ -412,6 +409,7 @@ fn LinkForm(
         } else {
             icon_url_for_source(&icon_type, &url_value)
         };
+        let keep_open = batch_mode.get() && !is_editing;
         on_submit.run(LinkFormInput {
             id: submit_id.clone(),
             title: title_value,
@@ -422,13 +420,90 @@ fn LinkForm(
             pinned: is_pinned.get(),
             icon,
             icon_type,
+            keep_open,
         });
+
+        if keep_open {
+            title.set(String::new());
+            url.set(String::new());
+            description.set(String::new());
+            is_private.set(false);
+            is_pinned.set(false);
+            metadata_message.set(Some((
+                "已保存，可继续添加下一条。".to_string(),
+                false,
+            )));
+        }
     };
 
     view! {
         <form class="add-form link-edit-form" on:submit=submit>
-            <div class="form-title">
-                {if is_editing { "编辑书签" } else { "添加书签" }}
+            <div class="link-form-head">
+                <div class="form-title">
+                    {if is_editing { "编辑链接" } else { "添加新链接" }}
+                </div>
+                <div class="link-head-actions">
+                    <button
+                        type="button"
+                        class=move || if is_pinned.get() { "head-chip is-active pin-chip" } else { "head-chip pin-chip" }
+                        aria-pressed=move || is_pinned.get().to_string()
+                        title=move || if is_pinned.get() { "取消置顶" } else { "置顶" }
+                        on:click=move |_| is_pinned.update(|value| *value = !*value)
+                    >
+                        <span class="head-chip-icon pin-icon" aria-hidden="true"></span>
+                        <span>"置顶"</span>
+                    </button>
+                    <button
+                        type="button"
+                        class=move || if is_private.get() { "head-chip is-active private-chip" } else { "head-chip private-chip" }
+                        aria-pressed=move || is_private.get().to_string()
+                        title=move || if is_private.get() { "取消私人书签" } else { "设为私人书签" }
+                        on:click=move |_| is_private.update(|value| *value = !*value)
+                    >
+                        <span class="head-chip-icon lock-icon" aria-hidden="true"></span>
+                        <span>"私人"</span>
+                    </button>
+                    {(!is_editing).then(|| view! {
+                        <label class="batch-toggle">
+                            <input
+                                type="checkbox"
+                                prop:checked=move || batch_mode.get()
+                                on:change=move |ev| batch_mode.set(event_target_checked(&ev))
+                            />
+                            <span>"批量添加"</span>
+                        </label>
+                    })}
+                    {is_editing.then(|| {
+                        let delete_id = editing_id.clone().unwrap_or_default();
+                        let delete_callback = on_delete;
+                        view! {
+                            <button
+                                type="button"
+                                class="head-chip danger-chip delete-link-btn"
+                                title="删除链接"
+                                on:click=move |_| {
+                                    let confirmed = window()
+                                        .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
+                                        .unwrap_or(false);
+                                    if confirmed {
+                                        if let Some(callback) = delete_callback {
+                                            callback.run(delete_id.clone());
+                                        }
+                                    }
+                                }
+                            >
+                                <span class="head-chip-icon trash-icon" aria-hidden="true"></span>
+                                <span>"删除"</span>
+                            </button>
+                        }
+                    })}
+                    <button
+                        type="button"
+                        class="modal-close link-form-close"
+                        aria-label="关闭"
+                        on:click=move |_| on_cancel.run(())
+                    ></button>
+                </div>
             </div>
 
             <div class="link-icon-editor">
@@ -515,48 +590,7 @@ fn LinkForm(
                     </div>
                 }
             })}
-            <div class="form-check-row">
-                <label class="check-toggle">
-                    <input
-                        type="checkbox"
-                        prop:checked=move || is_pinned.get()
-                        on:change=move |ev| is_pinned.set(event_target_checked(&ev))
-                    />
-                    <span>{move || if is_pinned.get() { "已置顶到「全部」顶部" } else { "置顶到「全部」顶部" }}</span>
-                </label>
-                <label class="check-toggle private-toggle">
-                    <input
-                        type="checkbox"
-                        prop:checked=move || is_private.get()
-                        on:change=move |ev| is_private.set(event_target_checked(&ev))
-                    />
-                    <span>{move || if is_private.get() { "私人书签，仅管理员可见" } else { "设为私人书签" }}</span>
-                </label>
-            </div>
             <div class="form-actions edit-actions">
-                {is_editing.then(|| {
-                    let delete_id = editing_id.clone().unwrap_or_default();
-                    let delete_callback = on_delete;
-                    view! {
-                        <button
-                            type="button"
-                            class="danger-btn delete-link-btn"
-                            on:click=move |_| {
-                                let confirmed = window()
-                                    .and_then(|w| w.confirm_with_message("确定删除这个书签吗？").ok())
-                                    .unwrap_or(false);
-                                if confirmed {
-                                    if let Some(callback) = delete_callback {
-                                        callback.run(delete_id.clone());
-                                    }
-                                }
-                            }
-                        >
-                            "删除书签"
-                        </button>
-                    }
-                })}
-                <span class="form-actions-spacer"></span>
                 <button type="button" class="ghost-btn" on:click=move |_| on_cancel.run(())>
                     "取消"
                 </button>
@@ -864,8 +898,6 @@ fn append_category_select_options(
     parent_id: Option<&str>,
     depth: usize,
     categories: &[Category],
-    selected_id: &str,
-    include_selected_parent: bool,
     visited: &mut HashSet<String>,
     options: &mut Vec<SelectOption>,
 ) {
@@ -887,51 +919,28 @@ fn append_category_select_options(
     for category in children {
         visited.insert(category.id.clone());
 
-        let has_children = categories
-            .iter()
-            .any(|child| normalized_parent_id(child) == Some(category.id.as_str()));
-        let is_selected = category.id == selected_id;
-
-        // 与旧版一致：含子分类的父级不作为新增归类项；编辑历史父级书签时保留当前值。
-        let keep_selected_parent = include_selected_parent && is_selected;
-        if depth > 0 || !has_children || keep_selected_parent {
-            let label = if depth == 0 {
-                category.name.clone()
-            } else {
-                category_path_names(category, categories).join(" > ")
-            };
-            options.push(SelectOption::new(category.id.clone(), label).with_depth(depth));
-        }
+        let label = if depth == 0 {
+            category.name.clone()
+        } else {
+            category_path_names(category, categories).join(" > ")
+        };
+        options.push(SelectOption::new(category.id.clone(), label).with_depth(depth));
 
         append_category_select_options(
             Some(category.id.as_str()),
             depth + 1,
             categories,
-            selected_id,
-            include_selected_parent,
             visited,
             options,
         );
     }
 }
 
-fn category_select_options(
-    categories: &[Category],
-    selected_id: &str,
-    include_selected_parent: bool,
-) -> Vec<SelectOption> {
+fn category_select_options(categories: &[Category]) -> Vec<SelectOption> {
     let mut visited = HashSet::new();
     let mut options = Vec::with_capacity(categories.len());
 
-    append_category_select_options(
-        None,
-        0,
-        categories,
-        selected_id,
-        include_selected_parent,
-        &mut visited,
-        &mut options,
-    );
+    append_category_select_options(None, 0, categories, &mut visited, &mut options);
 
     let mut remaining = categories
         .iter()
@@ -2348,6 +2357,7 @@ pub fn App() -> impl IntoView {
             pinned,
             icon,
             icon_type,
+            keep_open,
         } = input;
         let url = if raw_url.starts_with("http://") || raw_url.starts_with("https://") {
             raw_url
@@ -2423,8 +2433,10 @@ pub fn App() -> impl IntoView {
 
         persist_links(next_links, affected_category_ids);
         form_dirty.set(false);
-        show_form.set(false);
-        editing_id.set(None);
+        if !keep_open {
+            show_form.set(false);
+            editing_id.set(None);
+        }
     });
 
     let start_edit = Callback::new(move |id: String| {
