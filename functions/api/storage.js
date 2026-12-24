@@ -1,6 +1,7 @@
 // 统一存储接口 v2.3 - 性能优化版
 // 支持 EdgeOne Pages / Cloudflare Workers
 
+import { pbkdf2Sync } from 'node:crypto';
 import { getKV, getCorsHeaders, verifyAuth, jsonResponse, getAuthToken, timingSafeEqual } from './_kvAdapter.js';
 
 const STORAGE_KEYS = {
@@ -47,38 +48,14 @@ function base64UrlToBytes(value) {
 }
 
 async function deriveCategoryPasswordBits(password, salt, iterations) {
-  const passwordBytes = new TextEncoder().encode(password);
-
-  // EdgeOne 云函数为 Node 运行时；优先使用内置 crypto，避免外部依赖未随函数包发布。
-  try {
-    const runtimeImport = new Function('specifier', 'return import(specifier)');
-    const nodeCrypto = await runtimeImport('node:crypto');
-    return new Uint8Array(nodeCrypto.pbkdf2Sync(passwordBytes, salt, iterations, 32, 'sha256'));
-  } catch (nodeError) {
-    try {
-      const keyMaterial = await crypto.subtle.importKey(
-        'raw',
-        passwordBytes,
-        { name: 'PBKDF2' },
-        false,
-        ['deriveBits'],
-      );
-      const bits = await crypto.subtle.deriveBits(
-        {
-          name: 'PBKDF2',
-          salt,
-          iterations,
-          hash: { name: 'SHA-256' },
-        },
-        keyMaterial,
-        256,
-      );
-      return new Uint8Array(bits);
-    } catch (webCryptoError) {
-      console.error('category-pbkdf2-derive-failed', nodeError, webCryptoError);
-      throw webCryptoError;
-    }
-  }
+  // EdgeOne Node Functions 官方支持 node:crypto；同步派生可避免边缘 WebCrypto 参数差异。
+  return new Uint8Array(pbkdf2Sync(
+    Buffer.from(password, 'utf8'),
+    Buffer.from(salt),
+    iterations,
+    32,
+    'sha256',
+  ));
 }
 
 async function hashCategoryPassword(password) {
