@@ -40,6 +40,14 @@ function bytesToBase64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function toArrayBuffer(bytes) {
+  if (bytes instanceof ArrayBuffer) return bytes;
+  if (ArrayBuffer.isView(bytes)) {
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  }
+  throw new TypeError('Expected binary data');
+}
+
 function base64UrlToBytes(value) {
   const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
   const binary = atob(padded);
@@ -48,9 +56,10 @@ function base64UrlToBytes(value) {
 
 async function hashCategoryPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
+  const passwordBytes = new TextEncoder().encode(password);
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    toArrayBuffer(passwordBytes),
     { name: 'PBKDF2' },
     false,
     ['deriveBits'],
@@ -58,9 +67,9 @@ async function hashCategoryPassword(password) {
   const bits = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
-      salt,
+      salt: toArrayBuffer(salt),
       iterations: CATEGORY_PBKDF2_ITERATIONS,
-      hash: 'SHA-256',
+      hash: { name: 'SHA-256' },
     },
     keyMaterial,
     256,
@@ -85,9 +94,11 @@ async function verifyCategoryPassword(input, stored) {
     if (!Number.isInteger(iterations) || iterations < 10000 || !saltText || !expectedHash) {
       return false;
     }
+    const passwordBytes = new TextEncoder().encode(input.trim());
+    const saltBytes = base64UrlToBytes(saltText);
     const keyMaterial = await crypto.subtle.importKey(
       'raw',
-      new TextEncoder().encode(input.trim()),
+      toArrayBuffer(passwordBytes),
       { name: 'PBKDF2' },
       false,
       ['deriveBits'],
@@ -95,9 +106,9 @@ async function verifyCategoryPassword(input, stored) {
     const bits = await crypto.subtle.deriveBits(
       {
         name: 'PBKDF2',
-        salt: base64UrlToBytes(saltText),
+        salt: toArrayBuffer(saltBytes),
         iterations,
-        hash: 'SHA-256',
+        hash: { name: 'SHA-256' },
       },
       keyMaterial,
       256,
@@ -128,9 +139,17 @@ async function mergeCategoriesForSave(kv, incomingCategories) {
     } else {
       const existingPassword = existingPasswords.get(cat?.id);
       if (typeof existingPassword === 'string' && existingPassword.trim()) {
-        password = isHashedCategoryPassword(existingPassword)
-          ? existingPassword
-          : await hashCategoryPassword(existingPassword.trim());
+        if (isHashedCategoryPassword(existingPassword)) {
+          password = existingPassword;
+        } else {
+          try {
+            password = await hashCategoryPassword(existingPassword.trim());
+          } catch (error) {
+            // 密码哈希运行时异常不应阻断分类元数据保存；保留已有凭据，解锁逻辑仍兼容明文。
+            console.error('category-password-upgrade-failed', cat?.id, error);
+            password = existingPassword;
+          }
+        }
       } else {
         password = undefined;
       }
