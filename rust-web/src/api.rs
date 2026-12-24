@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use gloo_net::http::{Request, RequestBuilder};
 use serde::Serialize;
+use serde_json::Value;
 use wasm_bindgen::JsValue;
 use web_sys::{window, Storage};
 
@@ -171,6 +172,48 @@ pub async fn load_storage(token: &Option<String>) -> Result<StorageResponse, Str
         .json::<StorageResponse>()
         .await
         .map_err(|e| format!("数据响应解析失败：{e}"))
+}
+
+pub async fn fetch_daily_poem() -> Option<String> {
+    let response = Request::get("https://v1.jinrishici.com/all.json")
+        .send()
+        .await
+        .ok()?;
+    if !response.ok() {
+        return None;
+    }
+
+    let data = response.json::<Value>().await.ok()?;
+    let content = data
+        .get("content")
+        .or_else(|| data.get("data")?.get("content"))
+        .and_then(Value::as_str)?
+        .trim()
+        .to_string();
+    if content.is_empty() {
+        return None;
+    }
+
+    let author = data
+        .get("author")
+        .or_else(|| data.get("data")?.get("origin")?.get("author"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let title = data
+        .get("title")
+        .or_else(|| data.get("data")?.get("origin")?.get("title"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+
+    if !author.is_empty() && !title.is_empty() {
+        Some(format!("{content} —— {author}《{title}》"))
+    } else if !author.is_empty() {
+        Some(format!("{content} —— {author}"))
+    } else {
+        Some(content)
+    }
 }
 
 pub async fn unlock_category(

@@ -1459,6 +1459,8 @@ pub fn App() -> impl IntoView {
     let ui_config = RwSignal::new(json!({}));
     let search_config = RwSignal::new(json!({}));
     let website_config = RwSignal::new(json!({}));
+    let site_name = RwSignal::new("F-Nav".to_string());
+    let daily_poem = RwSignal::new("行到水穷处，坐看云起时".to_string());
     let settings_busy = RwSignal::new(false);
     let settings_message = RwSignal::new(None::<String>);
     let active_child_tab = RwSignal::new(None::<String>);
@@ -1707,6 +1709,17 @@ pub fn App() -> impl IntoView {
                     }
 
                     if let Some(configs) = data.configs {
+                        if let Some(title) = configs
+                            .get("ai")
+                            .and_then(|ai| ai.get("websiteTitle"))
+                            .or_else(|| configs.get("website").and_then(|site| site.get("title")))
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|title| !title.is_empty())
+                        {
+                            site_name.set(title.to_string());
+                        }
+
                         if let Some(ui) = configs.get("ui") {
                             ui_config.set(ui.clone());
                             if let Some(layout) = ui
@@ -1814,6 +1827,14 @@ pub fn App() -> impl IntoView {
                 let _ = element.set_attribute("data-theme", &mode);
             }
         }
+    });
+
+    Effect::new(move |_| {
+        spawn_local(async move {
+            if let Some(poem) = api::fetch_daily_poem().await {
+                daily_poem.set(poem);
+            }
+        });
     });
 
     let display_links = Memo::new(move |_| {
@@ -2377,114 +2398,6 @@ pub fn App() -> impl IntoView {
 
     view! {
         <div class=move || if mobile_nav_open.get() { "app nav-open" } else { "app" }>
-            <header class="topbar">
-                <button
-                    type="button"
-                    class="mobile-nav-btn"
-                    aria-label="打开分类抽屉"
-                    aria-controls="mobile-category-drawer"
-                    on:click=move |_| mobile_nav_open.set(true)
-                >
-                    <span aria-hidden="true"></span>
-                </button>
-                <div class="brand">
-                    <span class="brand-mark">"F"</span>
-                    <span>"F-Nav Rust"</span>
-                </div>
-                <div class="search">
-                    <button
-                        type="button"
-                        class="search-icon search-submit"
-                        aria-label="执行搜索"
-                        on:click=move |_| execute_search.run(())
-                    >
-                        "⌕"
-                    </button>
-                    <input
-                        type="search"
-                        placeholder=move || {
-                            if is_internal_search.get() {
-                                "搜索标题、网址或描述".to_string()
-                            } else {
-                                "输入关键词后回车，在新标签页搜索互联网".to_string()
-                            }
-                        }
-                        prop:value=move || query.get()
-                        on:input=move |ev| query.set(event_target_value(&ev))
-                        on:keydown=move |ev| {
-                            if ev.key() == "Enter" {
-                                execute_search.run(());
-                            }
-                        }
-                    />
-                </div>
-                <div
-                    class=move || {
-                        if card_view.get() == "compact" {
-                            "view-toggle is-card"
-                        } else {
-                            "view-toggle is-list"
-                        }
-                    }
-                    role="group"
-                    aria-label="书签布局样式"
-                >
-                    <span class="view-toggle-indicator" aria-hidden="true"></span>
-                    <button
-                        type="button"
-                        title="List view：长方形列表卡片"
-                        aria-label="List view，长方形列表卡片"
-                        aria-pressed=move || card_view.get() == "detailed"
-                        class=move || if card_view.get() == "detailed" { "active" } else { "" }
-                        on:click=move |_| card_view.set("detailed".to_string())
-                    >
-                        "列表"
-                    </button>
-                    <button
-                        type="button"
-                        title="Card view：正方形图标卡片"
-                        aria-label="Card view，正方形图标卡片"
-                        aria-pressed=move || card_view.get() == "compact"
-                        class=move || if card_view.get() == "compact" { "active" } else { "" }
-                        on:click=move |_| card_view.set("compact".to_string())
-                    >
-                        "卡片"
-                    </button>
-                </div>
-                <div class="top-action-group">
-                    {move || {
-                        if token.get().is_some() {
-                            view! {
-                                <button
-                                    type="button"
-                                    class="top-icon-btn"
-                                    title="退出登录"
-                                    aria-label="退出登录"
-                                    on:click=move |_| logout.run(())
-                                ></button>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <button
-                                    type="button"
-                                    class="top-icon-btn"
-                                    title="管理员登录"
-                                    aria-label="管理员登录"
-                                    on:click=move |_| open_login.run(())
-                                ></button>
-                            }.into_any()
-                        }
-                    }}
-                    <button
-                        type="button"
-                        class="top-icon-btn"
-                        title="设置"
-                        aria-label="设置"
-                        on:click=move |_| open_settings.run(())
-                    ></button>
-                </div>
-            </header>
-
             <div class="shell">
                 <div
                     class="sidebar-backdrop"
@@ -2496,14 +2409,33 @@ pub fn App() -> impl IntoView {
                     class=move || if mobile_nav_open.get() { "sidebar mobile-drawer-open" } else { "sidebar" }
                     aria-label="分类导航"
                 >
-                    <div class="mobile-drawer-head">
-                        <span>"分类"</span>
-                        <button
-                            type="button"
-                            class="drawer-close"
-                            aria-label="关闭分类抽屉"
-                            on:click=move |_| mobile_nav_open.set(false)
-                        ></button>
+                    <div class="sidebar-profile">
+                        <span class="profile-glow profile-glow-one" aria-hidden="true"></span>
+                        <span class="profile-glow profile-glow-two" aria-hidden="true"></span>
+                        <div class="profile-primary">
+                            <div class="profile-avatar" aria-hidden="true">
+                                {move || site_name.get().chars().next().unwrap_or('F').to_string()}
+                            </div>
+                            <div class="profile-name" title=move || site_name.get()>
+                                {move || site_name.get()}
+                            </div>
+                            <button
+                                type="button"
+                                class="drawer-close profile-close"
+                                aria-label="关闭分类抽屉"
+                                on:click=move |_| mobile_nav_open.set(false)
+                            ></button>
+                        </div>
+                        <div class="profile-meta">
+                            <span class="profile-count">
+                                <strong>{move || display_links.get().len()}</strong>
+                                " 个书签"
+                            </span>
+                            <span class="profile-divider" aria-hidden="true"></span>
+                            <span class="profile-poem" title=move || daily_poem.get()>
+                                {move || daily_poem.get()}
+                            </span>
+                        </div>
                     </div>
                     <nav class="nav-list">
                         <button
@@ -2567,9 +2499,118 @@ pub fn App() -> impl IntoView {
                             }
                         />
                     </nav>
+
+                    <div class="sidebar-footer">
+                        {move || {
+                            if token.get().is_some() {
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="sidebar-account-btn is-logout"
+                                        on:click=move |_| logout.run(())
+                                    >
+                                        <span class="account-icon" aria-hidden="true"></span>
+                                        <span>"退出登录"</span>
+                                    </button>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <button
+                                        type="button"
+                                        class="sidebar-account-btn is-login"
+                                        on:click=move |_| open_login.run(())
+                                    >
+                                        <span class="account-icon" aria-hidden="true"></span>
+                                        <span>"管理员登录"</span>
+                                    </button>
+                                }.into_any()
+                            }
+                        }}
+                    </div>
                 </aside>
 
                 <main class="content">
+                    <div class="content-toolbar">
+                        <button
+                            type="button"
+                            class="mobile-nav-btn"
+                            aria-label="打开分类抽屉"
+                            aria-controls="mobile-category-drawer"
+                            on:click=move |_| mobile_nav_open.set(true)
+                        >
+                            <span aria-hidden="true"></span>
+                        </button>
+                        <div class="search content-search">
+                            <button
+                                type="button"
+                                class="search-icon search-submit"
+                                aria-label="执行搜索"
+                                on:click=move |_| execute_search.run(())
+                            >
+                                "⌕"
+                            </button>
+                            <input
+                                type="search"
+                                placeholder=move || {
+                                    if is_internal_search.get() {
+                                        "搜索标题、网址或描述".to_string()
+                                    } else {
+                                        "输入关键词后回车，在新标签页搜索互联网".to_string()
+                                    }
+                                }
+                                prop:value=move || query.get()
+                                on:input=move |ev| query.set(event_target_value(&ev))
+                                on:keydown=move |ev| {
+                                    if ev.key() == "Enter" {
+                                        execute_search.run(());
+                                    }
+                                }
+                            />
+                        </div>
+                        <div
+                            class=move || {
+                                if card_view.get() == "compact" {
+                                    "view-toggle is-card"
+                                } else {
+                                    "view-toggle is-list"
+                                }
+                            }
+                            role="group"
+                            aria-label="书签布局样式"
+                        >
+                            <span class="view-toggle-indicator" aria-hidden="true"></span>
+                            <button
+                                type="button"
+                                title="List view：长方形列表卡片"
+                                aria-label="List view，长方形列表卡片"
+                                aria-pressed=move || card_view.get() == "detailed"
+                                class=move || if card_view.get() == "detailed" { "active" } else { "" }
+                                on:click=move |_| card_view.set("detailed".to_string())
+                            >
+                                "列表"
+                            </button>
+                            <button
+                                type="button"
+                                title="Card view：正方形图标卡片"
+                                aria-label="Card view，正方形图标卡片"
+                                aria-pressed=move || card_view.get() == "compact"
+                                class=move || if card_view.get() == "compact" { "active" } else { "" }
+                                on:click=move |_| card_view.set("compact".to_string())
+                            >
+                                "卡片"
+                            </button>
+                        </div>
+                        <div class="top-action-group toolbar-actions">
+                            <button
+                                type="button"
+                                class="top-icon-btn"
+                                title="设置"
+                                aria-label="设置"
+                                on:click=move |_| open_settings.run(())
+                            ></button>
+                        </div>
+                    </div>
+
                     <div class="section-head">
                         <h1>{move || if is_searching.get() { "搜索结果" } else { "全部网站" }}</h1>
                         <span>{move || {
