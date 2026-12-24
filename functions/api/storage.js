@@ -1,8 +1,9 @@
 // 统一存储接口 v2.3 - 性能优化版
 // 支持 EdgeOne Pages / Cloudflare Workers
 
-import { pbkdf2Sync } from 'node:crypto';
 import { getKV, getCorsHeaders, verifyAuth, jsonResponse, getAuthToken, timingSafeEqual } from './_kvAdapter.js';
+import { pbkdf2 as pbkdf2Sha256 } from '../vendor/noble/pbkdf2.js';
+import { sha256 } from '../vendor/noble/sha2.js';
 
 const STORAGE_KEYS = {
   CONFIG_KEY: 'config',
@@ -47,15 +48,14 @@ function base64UrlToBytes(value) {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-async function deriveCategoryPasswordBits(password, salt, iterations) {
-  // EdgeOne Node Functions 官方支持 node:crypto；同步派生可避免边缘 WebCrypto 参数差异。
-  return new Uint8Array(pbkdf2Sync(
-    Buffer.from(password, 'utf8'),
-    Buffer.from(salt),
-    iterations,
-    32,
-    'sha256',
-  ));
+function deriveCategoryPasswordBits(password, salt, iterations) {
+  // 随函数一起发布的纯 JS 实现，兼容 EdgeOne Functions 运行时且不依赖 node_modules 打包。
+  return pbkdf2Sha256(
+    sha256,
+    new TextEncoder().encode(password),
+    salt,
+    { c: iterations, dkLen: 32 },
+  );
 }
 
 async function hashCategoryPassword(password) {
