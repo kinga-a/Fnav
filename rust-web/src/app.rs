@@ -145,6 +145,14 @@ fn extract_site_icon(configs: &Value) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn is_remote_site_icon(value: &str) -> bool {
+    let value = value.trim();
+    value.starts_with("http://")
+        || value.starts_with("https://")
+        || value.starts_with("//")
+        || value.starts_with('/')
+}
+
 #[derive(Debug, Clone)]
 struct LinkFormInput {
     id: Option<String>,
@@ -1860,7 +1868,13 @@ pub fn App() -> impl IntoView {
     let search_config = RwSignal::new(json!({}));
     let website_config = RwSignal::new(json!({}));
     let site_name = RwSignal::new("F-Nav".to_string());
-    let site_icon = RwSignal::new(initial_text_preference(SITE_ICON_KEY));
+    let initial_site_icon = initial_text_preference(SITE_ICON_KEY);
+    let site_icon = RwSignal::new(initial_site_icon.clone());
+    let site_icon_url = RwSignal::new(
+        is_remote_site_icon(&initial_site_icon)
+            .then_some(initial_site_icon)
+            .unwrap_or_default(),
+    );
     let site_icon_busy = RwSignal::new(false);
     let site_icon_message = RwSignal::new(None::<(String, bool)>);
     let daily_poem = RwSignal::new("行到水穷处，坐看云起时".to_string());
@@ -2126,6 +2140,9 @@ pub fn App() -> impl IntoView {
                         }
 
                         if let Some(icon) = extract_site_icon(&configs) {
+                            if is_remote_site_icon(&icon) {
+                                site_icon_url.set(icon.clone());
+                            }
                             site_icon.set(icon);
                         }
 
@@ -2830,6 +2847,7 @@ pub fn App() -> impl IntoView {
             match process_site_icon(&file).await {
                 Ok(data_url) => {
                     site_icon.set(data_url);
+                    site_icon_url.set(String::new());
                     site_icon_message.set(Some((
                         "图标已更新，点击“保存偏好设置”可同步到云端。".to_string(),
                         false,
@@ -2843,8 +2861,30 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    let apply_site_icon_url = Callback::new(move |_| {
+        let url = site_icon_url.get().trim().to_string();
+        if url.is_empty() {
+            site_icon_message.set(Some(("请先输入图片 URL。".to_string(), true)));
+            return;
+        }
+        if !is_remote_site_icon(&url) {
+            site_icon_message.set(Some((
+                "仅支持 http(s)、协议相对地址或以 / 开头的站内图片路径。".to_string(),
+                true,
+            )));
+            return;
+        }
+        site_icon.set(url.clone());
+        site_icon_url.set(url);
+        site_icon_message.set(Some((
+            "图标 URL 已应用，点击“保存偏好设置”可同步到云端。".to_string(),
+            false,
+        )));
+    });
+
     let clear_site_icon = Callback::new(move |_| {
         site_icon.set(String::new());
+        site_icon_url.set(String::new());
         site_icon_message.set(Some((
             "已恢复默认图标，点击“保存偏好设置”可同步到云端。".to_string(),
             false,
@@ -3518,6 +3558,32 @@ pub fn App() -> impl IntoView {
                                                 on:click=move |_| clear_site_icon.run(())
                                             >
                                                 "恢复默认"
+                                            </button>
+                                        </div>
+                                        <div class="site-icon-url-row">
+                                            <input
+                                                type="url"
+                                                inputmode="url"
+                                                placeholder="或输入图片 URL"
+                                                aria-label="站点图标 URL"
+                                                prop:value=move || site_icon_url.get()
+                                                on:input=move |ev| {
+                                                    site_icon_url.set(event_target_value(&ev));
+                                                }
+                                                on:keydown=move |ev| {
+                                                    if ev.key() == "Enter" {
+                                                        ev.prevent_default();
+                                                        apply_site_icon_url.run(());
+                                                    }
+                                                }
+                                            />
+                                            <button
+                                                type="button"
+                                                class="ghost-btn site-icon-url-apply"
+                                                disabled=move || site_icon_busy.get()
+                                                on:click=move |_| apply_site_icon_url.run(())
+                                            >
+                                                "应用 URL"
                                             </button>
                                         </div>
                                         {move || site_icon_message.get().map(|(message, is_error)| {
