@@ -783,6 +783,68 @@ pub fn BackupSection(
 }
 
 #[component]
+pub fn ExtensionSection() -> impl IntoView {
+    let origin = window()
+        .and_then(|browser_window| browser_window.location().origin().ok())
+        .unwrap_or_default();
+
+    view! {
+        <section class="settings-section extension-section">
+            <h3>"浏览器扩展"</h3>
+            <div class="backup-block">
+                <div class="settings-label">"在浏览器中快速保存书签"</div>
+                <p class="settings-hint">
+                    "支持 Chrome、Edge、Firefox 等浏览器。安装后可直接保存当前网页、选择分类，并查看分类下已有书签。"
+                </p>
+
+                <div class="extension-actions">
+                    <a
+                        class="primary-btn extension-link-btn"
+                        href="https://chromewebstore.google.com/detail/nepjakfedadjkpjpideoaobngonilmoi"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        "Chrome 商店安装"
+                    </a>
+                    <a
+                        class="ghost-btn extension-link-btn"
+                        href="https://addons.mozilla.org/zh-CN/firefox/addon/favorite-assistant/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        "Firefox 附加组件"
+                    </a>
+                    <a
+                        class="ghost-btn extension-link-btn"
+                        href="https://github.com/kinga-a/Fnav/tree/rust-edgeone/browser-extension"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                    >
+                        "源码与开发者模式安装"
+                    </a>
+                </div>
+
+                <ol class="extension-steps">
+                    <li>
+                        "打开扩展设置，服务地址填写 "
+                        <code class="selectable-code">{origin.clone()}</code>
+                        "，管理密码与本站登录密码相同。"
+                    </li>
+                    <li>"扩展使用独立的 extension 登录会话，保存书签时不会把当前网页登录态踢下线。"</li>
+                    <li>
+                        "若浏览器拦截扩展请求，可在 EdgeOne 环境变量配置 "
+                        <code class="selectable-code">ALLOWED_EXTENSION_IDS</code>
+                        "；仅本机调试时可临时设为 "
+                        <code class="selectable-code">*</code>
+                        "，正式使用建议改回扩展 ID 白名单。"
+                    </li>
+                </ol>
+            </div>
+        </section>
+    }
+}
+
+#[component]
 pub fn SecuritySection(token: RwSignal<Option<String>>) -> impl IntoView {
     let enabled = RwSignal::new(None::<bool>);
     let busy = RwSignal::new(false);

@@ -1,11 +1,11 @@
-import init, * as bindings from '/fnav-rust-web-da0b061c63aaa0d1.js';
+import init, * as bindings from '/fnav-rust-web-a09d78984563c2bd.js';
 
 window.wasmBindings = bindings;
 
 let wasm;
 try {
 
-    wasm = await init({ module_or_path: '/fnav-rust-web-b25591c3d7c46a06_bg.wasm' });
+    wasm = await init({ module_or_path: '/fnav-rust-web-1f2e3fe113deab9c_bg.wasm' });
 } catch (error) {
     dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
     throw error;

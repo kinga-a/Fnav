@@ -7,7 +7,7 @@ use wasm_bindgen_futures::spawn_local;
 use web_sys::window;
 
 use crate::api::{self, SaveError};
-use crate::features::{BackupSection, SecuritySection};
+use crate::features::{BackupSection, ExtensionSection, SecuritySection};
 use crate::select_menu::{SelectMenu, SelectOption};
 use crate::types::{CacheData, Category, LinkItem};
 use serde_json::{json, Value};
@@ -2294,7 +2294,10 @@ pub fn App() -> impl IntoView {
         cancel_form.run(());
     });
 
-    let open_settings = Callback::new(move |_: ()| show_settings.set(true));
+    let open_settings = Callback::new(move |_: ()| {
+        mobile_nav_open.set(false);
+        show_settings.set(true);
+    });
     let close_settings = Callback::new(move |_: ()| show_settings.set(false));
 
     let select_category = Callback::new(move |category_id: String| {
@@ -2430,6 +2433,7 @@ pub fn App() -> impl IntoView {
     });
 
     let open_category_manager = Callback::new(move |_: ()| {
+        mobile_nav_open.set(false);
         if token.get_untracked().is_some() {
             show_categories.set(true);
         } else {
@@ -3310,6 +3314,7 @@ pub fn App() -> impl IntoView {
                                     </button>
                                 </div>
 
+                                <ExtensionSection />
                                 <BackupSection
                                     links=links
                                     categories=categories
