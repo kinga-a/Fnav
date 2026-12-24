@@ -2,8 +2,6 @@
 // 支持 EdgeOne Pages / Cloudflare Workers
 
 import { getKV, getCorsHeaders, verifyAuth, jsonResponse, getAuthToken, timingSafeEqual } from './_kvAdapter.js';
-import { pbkdf2 as pbkdf2Sha256 } from '@noble/hashes/pbkdf2.js';
-import { sha256 } from '@noble/hashes/sha2.js';
 
 const STORAGE_KEYS = {
   CONFIG_KEY: 'config',
@@ -48,19 +46,44 @@ function base64UrlToBytes(value) {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
-function deriveCategoryPasswordBits(password, salt, iterations) {
-  // 使用纯 JS 实现，避免部分 EdgeOne 运行时的 WebCrypto PBKDF2 参数兼容差异。
-  return pbkdf2Sha256(
-    sha256,
-    new TextEncoder().encode(password),
-    salt,
-    { c: iterations, dkLen: 32 },
-  );
+async function deriveCategoryPasswordBits(password, salt, iterations) {
+  const passwordBytes = new TextEncoder().encode(password);
+
+  // EdgeOne 云函数为 Node 运行时；优先使用内置 crypto，避免外部依赖未随函数包发布。
+  try {
+    const runtimeImport = new Function('specifier', 'return import(specifier)');
+    const nodeCrypto = await runtimeImport('node:crypto');
+    return new Uint8Array(nodeCrypto.pbkdf2Sync(passwordBytes, salt, iterations, 32, 'sha256'));
+  } catch (nodeError) {
+    try {
+      const keyMaterial = await crypto.subtle.importKey(
+        'raw',
+        passwordBytes,
+        { name: 'PBKDF2' },
+        false,
+        ['deriveBits'],
+      );
+      const bits = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          salt,
+          iterations,
+          hash: { name: 'SHA-256' },
+        },
+        keyMaterial,
+        256,
+      );
+      return new Uint8Array(bits);
+    } catch (webCryptoError) {
+      console.error('category-pbkdf2-derive-failed', nodeError, webCryptoError);
+      throw webCryptoError;
+    }
+  }
 }
 
 async function hashCategoryPassword(password) {
   const salt = crypto.getRandomValues(new Uint8Array(16));
-  const bits = deriveCategoryPasswordBits(password, salt, CATEGORY_PBKDF2_ITERATIONS);
+  const bits = await deriveCategoryPasswordBits(password, salt, CATEGORY_PBKDF2_ITERATIONS);
   return `${CATEGORY_HASH_PREFIX}${CATEGORY_PBKDF2_ITERATIONS}$${bytesToBase64Url(salt)}$${bytesToBase64Url(bits)}`;
 }
 
@@ -82,7 +105,7 @@ async function verifyCategoryPassword(input, stored) {
       return false;
     }
     const saltBytes = base64UrlToBytes(saltText);
-    const bits = deriveCategoryPasswordBits(input.trim(), saltBytes, iterations);
+    const bits = await deriveCategoryPasswordBits(input.trim(), saltBytes, iterations);
     return timingSafeEqual(bytesToBase64Url(bits), expectedHash);
   } catch {
     return false;
