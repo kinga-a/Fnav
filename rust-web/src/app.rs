@@ -2472,6 +2472,7 @@ pub fn App() -> impl IntoView {
             || unlock_target.get().is_some()
     });
     let locked_scroll_y = StoredValue::new(None::<f64>);
+    let pending_scroll_target = StoredValue::new(None::<String>);
 
     Effect::new(move |_| {
         let locked = overlay_scroll_locked.get();
@@ -2507,15 +2508,46 @@ pub fn App() -> impl IntoView {
             let _ = body.remove_attribute("data-fnav-scroll-lock");
             locked_scroll_y.set_value(None);
 
-            if let Some(html) = document.document_element() {
-                let _ = html.set_attribute("data-fnav-instant-scroll", "");
-            }
-            let _ = browser_window.scroll_to_with_x_and_y(0.0, scroll_y);
-            if let Some(html) = document.document_element() {
-                let _ = html.remove_attribute("data-fnav-instant-scroll");
+            let pending_target = pending_scroll_target.get_value();
+            pending_scroll_target.set_value(None);
+
+            if let Some(target) = pending_target {
+                // 抽屉关闭并解除 body fixed 后再定位，避免滚动被旧位置恢复覆盖。
+                let scroll_window = browser_window.clone();
+                let scroll_callback = Closure::once(Box::new(move || {
+                    if target == "top" {
+                        let _ = scroll_window.scroll_to_with_x_and_y(0.0, 0.0);
+                    } else {
+                        scroll_to_category_section(&target);
+                    }
+                }));
+                let _ = browser_window.request_animation_frame(
+                    scroll_callback.as_ref().unchecked_ref(),
+                );
+                scroll_callback.forget();
+            } else {
+                if let Some(html) = document.document_element() {
+                    let _ = html.set_attribute("data-fnav-instant-scroll", "");
+                }
+                let _ = browser_window.scroll_to_with_x_and_y(0.0, scroll_y);
+                if let Some(html) = document.document_element() {
+                    let _ = html.remove_attribute("data-fnav-instant-scroll");
+                }
             }
         }
     });
+
+    let request_category_scroll = move |target: String| {
+        if overlay_scroll_locked.get_untracked() {
+            pending_scroll_target.set_value(Some(target));
+        } else if target == "top" {
+            if let Some(browser_window) = window() {
+                let _ = browser_window.scroll_to_with_x_and_y(0.0, 0.0);
+            }
+        } else {
+            scroll_to_category_section(&target);
+        }
+    };
 
     Effect::new(move |_| {
         let Some(browser_window) = window() else {
@@ -2881,9 +2913,7 @@ pub fn App() -> impl IntoView {
         if category_id == "all" {
             active.set("all".to_string());
             active_child_tab.set(None);
-            if let Some(window) = window() {
-                window.scroll_to_with_x_and_y(0.0, 0.0);
-            }
+            request_category_scroll("top".to_string());
             return;
         }
 
@@ -2936,7 +2966,7 @@ pub fn App() -> impl IntoView {
         } else {
             parent_id
         };
-        scroll_to_category_section(&scroll_id);
+        request_category_scroll(scroll_id);
     });
 
     let handle_nav_select = Callback::new(move |category_id: String| {
@@ -2972,10 +3002,10 @@ pub fn App() -> impl IntoView {
                 .filter(|parent_id| !parent_id.is_empty())
                 .unwrap_or_else(|| target_id.clone());
 
+            request_category_scroll(parent_id.clone());
             unlock_target.set(None);
             active.set(parent_id.clone());
             active_child_tab.set((parent_id != target_id).then_some(target_id));
-            scroll_to_category_section(&parent_id);
             reload.update(|value| *value += 1);
         },
     );
