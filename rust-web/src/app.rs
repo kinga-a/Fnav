@@ -9,9 +9,13 @@ use web_sys::window;
 use crate::api::{self, SaveError};
 use crate::features::{BackupSection, SecuritySection};
 use crate::types::{CacheData, Category, LinkItem};
+use serde_json::{json, Value};
 
 const CARD_VIEW_KEY: &str = "fnav_card_view";
 const THEME_KEY: &str = "fnav_theme";
+const SUBCATEGORY_LAYOUT_KEY: &str = "fnav_subcategory_layout";
+const SEARCH_ENGINE_KEY: &str = "fnav_search_engine";
+const CUSTOM_SEARCH_URL_KEY: &str = "fnav_custom_search_url";
 
 fn initial_card_view() -> String {
     api::local_storage()
@@ -26,6 +30,28 @@ fn initial_theme() -> String {
         .filter(|theme| theme == "light" || theme == "dark")
         .unwrap_or_else(|| "light".to_string())
 }
+
+fn initial_preference(key: &str, allowed: &[&str], fallback: &str) -> String {
+    api::local_storage()
+        .and_then(|storage| storage.get_item(key).ok().flatten())
+        .filter(|value| allowed.contains(&value.as_str()))
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn initial_text_preference(key: &str) -> String {
+    api::local_storage()
+        .and_then(|storage| storage.get_item(key).ok().flatten())
+        .unwrap_or_default()
+}
+
+const SEARCH_ENGINES: &[(&str, &str, &str)] = &[
+    ("internal", "站内搜索", ""),
+    ("google", "Google", "https://www.google.com/search?q="),
+    ("bing", "Bing", "https://www.bing.com/search?q="),
+    ("baidu", "百度", "https://www.baidu.com/s?wd="),
+    ("duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q="),
+    ("custom", "自定义", ""),
+];
 
 #[derive(Debug, Clone)]
 struct LinkFormInput {
@@ -544,12 +570,10 @@ fn CategoryNav(
     has_children: bool,
     collapsed: Signal<bool>,
     on_select: Callback<String>,
-    on_toggle: Callback<String>,
 ) -> impl IntoView {
     let id = category.id.clone();
     let label = category.name.clone();
     let button_id = id.clone();
-    let toggle_id = id.clone();
 
     view! {
         <div class=move || if child { "nav-row is-child-row" } else { "nav-row" }>
@@ -563,7 +587,13 @@ fn CategoryNav(
                     if child {
                         classes.push("is-child");
                     }
+                    if has_children && !collapsed.get() {
+                        classes.push("is-expanded");
+                    }
                     classes.join(" ")
+                }
+                aria-expanded=move || {
+                    has_children.then(|| (!collapsed.get()).to_string())
                 }
                 on:click=move |_| on_select.run(button_id.clone())
             >
@@ -571,21 +601,6 @@ fn CategoryNav(
                 {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-count">{count}</span>
             </button>
-            {has_children.then(|| view! {
-                <button
-                    type="button"
-                    class="nav-toggle"
-                    title=move || if collapsed.get() { "展开子分类" } else { "收起子分类" }
-                    aria-label=move || if collapsed.get() { "展开子分类" } else { "收起子分类" }
-                    aria-expanded=move || (!collapsed.get()).to_string()
-                    on:click=move |event| {
-                        event.stop_propagation();
-                        on_toggle.run(toggle_id.clone());
-                    }
-                >
-                    {move || if collapsed.get() { "▸" } else { "▾" }}
-                </button>
-            })}
         </div>
     }
 }
@@ -618,6 +633,22 @@ fn category_weight(category: &Category) -> i64 {
     category.weight.unwrap_or(0)
 }
 
+fn root_category_id(category_id: &str, categories: &[Category]) -> String {
+    let mut current = category_id.to_string();
+    for _ in 0..16 {
+        let Some(parent_id) = categories
+            .iter()
+            .find(|category| category.id == current)
+            .and_then(|category| category.parent_id.clone())
+            .filter(|parent_id| !parent_id.is_empty())
+        else {
+            break;
+        };
+        current = parent_id;
+    }
+    current
+}
+
 fn scroll_to_category_section(category_id: &str) {
     let Some(window) = window() else {
         return;
@@ -625,9 +656,10 @@ fn scroll_to_category_section(category_id: &str) {
     let Some(document) = window.document() else {
         return;
     };
-    if let Some(element) =
-        document.get_element_by_id(&format!("category-section-{category_id}"))
-    {
+    let element = document
+        .get_element_by_id(&format!("category-subsection-{category_id}"))
+        .or_else(|| document.get_element_by_id(&format!("category-section-{category_id}")));
+    if let Some(element) = element {
         element.scroll_into_view();
     }
 }
@@ -727,6 +759,7 @@ fn CategorySection(
     active_parent: RwSignal<String>,
     active_child: RwSignal<Option<String>>,
     view_mode: RwSignal<String>,
+    subcategory_layout: RwSignal<String>,
     auth_token: RwSignal<Option<String>>,
     unlock_tokens: RwSignal<HashMap<String, String>>,
     on_manage: Callback<String>,
@@ -804,6 +837,17 @@ fn CategorySection(
         None => section_links.get(),
     });
 
+    let direct_links = Signal::derive({
+        let parent_id = parent_id.clone();
+        move || {
+            section_links
+                .get()
+                .into_iter()
+                .filter(|link| link.category_id == parent_id)
+                .collect::<Vec<_>>()
+        }
+    });
+
     let section_id = format!("category-section-{}", category.id);
     let tabs_parent = parent_id.clone();
 
@@ -837,67 +881,134 @@ fn CategorySection(
                     .into_any();
                 }
 
-                if child_tabs.get().is_empty() {
-                    return ().into_any();
+                if subcategory_layout.get() == "vertical" {
+                    return view! {
+                        <div class="subcategory-vertical-layout">
+                            {move || {
+                                (!direct_links.get().is_empty()).then(|| view! {
+                                    <BookmarkGrid
+                                        links=direct_links
+                                        view_mode=view_mode
+                                        auth_token=auth_token
+                                        on_manage=on_manage
+                                    />
+                                })
+                            }}
+                            <div class="subcategory-vertical-list">
+                                <For
+                                    each=move || child_tabs.get()
+                                    key=|(child, _)| child.id.clone()
+                                    children=move |(child, count)| {
+                                        let child_id = child.id.clone();
+                                        let anchor_id = format!("category-subsection-{}", child.id);
+                                        let unlock_id = child.id.clone();
+                                        let child_locked = category_is_protected(&child)
+                                            && auth_token.get().is_none()
+                                            && !unlock_tokens.get().contains_key(&child.id);
+                                        let child_links = Signal::derive({
+                                            let child_id = child_id.clone();
+                                            move || {
+                                                let category_list = categories.get();
+                                                let scope = descendant_ids(&child_id, &category_list);
+                                                section_links
+                                                    .get()
+                                                    .into_iter()
+                                                    .filter(|link| scope.contains(&link.category_id))
+                                                    .collect::<Vec<_>>()
+                                            }
+                                        });
+                                        view! {
+                                            <div class="subcategory-group" id=anchor_id>
+                                                <h3 class="subcategory-heading">
+                                                    <span>{child.name.clone()}</span>
+                                                    <span class="subcategory-count">{count}</span>
+                                                </h3>
+                                                {if child_locked {
+                                                    view! {
+                                                        <div class="category-locked-panel is-compact">
+                                                            <strong>"子分类已加密"</strong>
+                                                            <button
+                                                                type="button"
+                                                                class="ghost-btn"
+                                                                on:click=move |_| on_select_category.run(unlock_id.clone())
+                                                            >
+                                                                "输入密码解锁"
+                                                            </button>
+                                                        </div>
+                                                    }.into_any()
+                                                } else {
+                                                    view! {
+                                                        <BookmarkGrid
+                                                            links=child_links
+                                                            view_mode=view_mode
+                                                            auth_token=auth_token
+                                                            on_manage=on_manage
+                                                        />
+                                                    }.into_any()
+                                                }}
+                                            </div>
+                                        }
+                                    }
+                                />
+                            </div>
+                        </div>
+                    }
+                    .into_any();
                 }
+
                 let all_tab_parent = tabs_parent.clone();
                 view! {
-                    <div class="subcategory-tabs" role="tablist" aria-label="子分类">
-                        <button
-                            type="button"
-                            role="tab"
-                            class=move || if selected_child.get().is_none() { "active" } else { "" }
-                            on:click=move |_| {
-                                active_parent.set(all_tab_parent.clone());
-                                active_child.set(None);
-                            }
-                        >
-                            <span>"全部"</span>
-                            <span class="subcategory-count">{move || total_count.get()}</span>
-                        </button>
-                        <For
-                            each=move || child_tabs.get()
-                            key=|(child, _)| child.id.clone()
-                            children=move |(child, count)| {
-                                let tab_id = child.id.clone();
-                                let active_tab_id = tab_id.clone();
-                                view! {
-                                    <button
-                                        type="button"
-                                        role="tab"
-                                        class=move || {
-                                            if selected_child.get().as_deref() == Some(active_tab_id.as_str()) {
-                                                "active"
-                                            } else {
-                                                ""
-                                            }
+                    <>
+                        {(!child_tabs.get().is_empty()).then(|| view! {
+                            <div class="subcategory-tabs" role="tablist" aria-label="子分类">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    class=move || if selected_child.get().is_none() { "active" } else { "" }
+                                    on:click=move |_| {
+                                        active_parent.set(all_tab_parent.clone());
+                                        active_child.set(None);
+                                    }
+                                >
+                                    <span>"全部"</span>
+                                    <span class="subcategory-count">{move || total_count.get()}</span>
+                                </button>
+                                <For
+                                    each=move || child_tabs.get()
+                                    key=|(child, _)| child.id.clone()
+                                    children=move |(child, count)| {
+                                        let tab_id = child.id.clone();
+                                        let active_tab_id = tab_id.clone();
+                                        view! {
+                                            <button
+                                                type="button"
+                                                role="tab"
+                                                class=move || {
+                                                    if selected_child.get().as_deref() == Some(active_tab_id.as_str()) {
+                                                        "active"
+                                                    } else {
+                                                        ""
+                                                    }
+                                                }
+                                                on:click=move |_| {
+                                                    on_select_category.run(tab_id.clone());
+                                                }
+                                            >
+                                                <span>{child.name.clone()}</span>
+                                                <span class="subcategory-count">{count}</span>
+                                            </button>
                                         }
-                                        on:click=move |_| {
-                                            on_select_category.run(tab_id.clone());
-                                        }
-                                    >
-                                        <span>{child.name.clone()}</span>
-                                        <span class="subcategory-count">{count}</span>
-                                    </button>
-                                }
-                            }
+                                    }
+                                />
+                            </div>
+                        })}
+                        <BookmarkGrid
+                            links=visible_links
+                            view_mode=view_mode
+                            auth_token=auth_token
+                            on_manage=on_manage
                         />
-                    </div>
-                }
-                .into_any()
-            }}
-
-            {move || {
-                if locked.get() {
-                    return ().into_any();
-                }
-                view! {
-                    <BookmarkGrid
-                        links=visible_links
-                        view_mode=view_mode
-                        auth_token=auth_token
-                        on_manage=on_manage
-                    />
+                    </>
                 }
                 .into_any()
             }}
@@ -1331,6 +1442,25 @@ pub fn App() -> impl IntoView {
     let query = RwSignal::new(String::new());
     let card_view = RwSignal::new(initial_card_view());
     let theme = RwSignal::new(initial_theme());
+    let subcategory_layout = RwSignal::new(initial_preference(
+        SUBCATEGORY_LAYOUT_KEY,
+        &["tab", "vertical"],
+        "tab",
+    ));
+    let search_engine = RwSignal::new(initial_preference(
+        SEARCH_ENGINE_KEY,
+        &["internal", "google", "bing", "baidu", "duckduckgo", "custom"],
+        "internal",
+    ));
+    let custom_search_url = RwSignal::new(initial_text_preference(CUSTOM_SEARCH_URL_KEY));
+    let expiry_value = RwSignal::new("1".to_string());
+    let expiry_unit = RwSignal::new("week".to_string());
+    let single_device = RwSignal::new(true);
+    let ui_config = RwSignal::new(json!({}));
+    let search_config = RwSignal::new(json!({}));
+    let website_config = RwSignal::new(json!({}));
+    let settings_busy = RwSignal::new(false);
+    let settings_message = RwSignal::new(None::<String>);
     let active_child_tab = RwSignal::new(None::<String>);
     let collapsed_categories = RwSignal::new(HashSet::<String>::new());
     let show_settings = RwSignal::new(false);
@@ -1575,6 +1705,60 @@ pub fn App() -> impl IntoView {
                         links.set(next_links);
                         categories.set(next_categories);
                     }
+
+                    if let Some(configs) = data.configs {
+                        if let Some(ui) = configs.get("ui") {
+                            ui_config.set(ui.clone());
+                            if let Some(layout) = ui
+                                .get("subcategoryLayout")
+                                .and_then(Value::as_str)
+                                .filter(|value| *value == "tab" || *value == "vertical")
+                            {
+                                subcategory_layout.set(layout.to_string());
+                            }
+                        }
+                        if let Some(search) = configs.get("search") {
+                            search_config.set(search.clone());
+                            if let Some(engine) = search
+                                .get("defaultEngine")
+                                .and_then(Value::as_str)
+                                .filter(|value| {
+                                    SEARCH_ENGINES.iter().any(|(id, _, _)| id == value)
+                                })
+                            {
+                                search_engine.set(engine.to_string());
+                            }
+                            if let Some(url) =
+                                search.get("customEngineUrl").and_then(Value::as_str)
+                            {
+                                custom_search_url.set(url.to_string());
+                            }
+                        }
+                        if let Some(website) = configs.get("website") {
+                            website_config.set(website.clone());
+                            if let Some(expiry) = website.get("passwordExpiry") {
+                                if let Some(value) = expiry.get("value") {
+                                    if let Some(number) = value.as_u64() {
+                                        expiry_value.set(number.to_string());
+                                    } else if let Some(text) = value.as_str() {
+                                        expiry_value.set(text.to_string());
+                                    }
+                                }
+                                if let Some(unit) = expiry
+                                    .get("unit")
+                                    .and_then(Value::as_str)
+                                    .filter(|unit| {
+                                        matches!(*unit, "day" | "week" | "month" | "year")
+                                    })
+                                {
+                                    expiry_unit.set(unit.to_string());
+                                }
+                            }
+                            if let Some(enabled) = website.get("singleDevice").and_then(Value::as_bool) {
+                                single_device.set(enabled);
+                            }
+                        }
+                    }
                 }
                 Err(message) => {
                     if links.get_untracked().is_empty() {
@@ -1601,6 +1785,22 @@ pub fn App() -> impl IntoView {
         let mode = card_view.get();
         if let Some(storage) = api::local_storage() {
             let _ = storage.set_item(CARD_VIEW_KEY, &mode);
+        }
+    });
+
+    Effect::new(move |_| {
+        let layout = subcategory_layout.get();
+        if let Some(storage) = api::local_storage() {
+            let _ = storage.set_item(SUBCATEGORY_LAYOUT_KEY, &layout);
+        }
+    });
+
+    Effect::new(move |_| {
+        let engine = search_engine.get();
+        let url = custom_search_url.get();
+        if let Some(storage) = api::local_storage() {
+            let _ = storage.set_item(SEARCH_ENGINE_KEY, &engine);
+            let _ = storage.set_item(CUSTOM_SEARCH_URL_KEY, &url);
         }
     });
 
@@ -1646,7 +1846,10 @@ pub fn App() -> impl IntoView {
             .collect::<Vec<_>>()
     });
 
-    let is_searching = Memo::new(move |_| !query.get().trim().is_empty());
+    let is_internal_search = Memo::new(move |_| search_engine.get() == "internal");
+    let is_searching = Memo::new(move |_| {
+        is_internal_search.get() && !query.get().trim().is_empty()
+    });
 
     let search_links = Memo::new(move |_| {
         let keyword = query.get().trim().to_lowercase();
@@ -1906,15 +2109,33 @@ pub fn App() -> impl IntoView {
             return;
         }
 
-        let clicked_category = categories
-            .get_untracked()
-            .into_iter()
-            .find(|category| category.id == category_id);
+        let all_categories = categories.get_untracked();
+        let clicked_category = all_categories
+            .iter()
+            .find(|category| category.id == category_id)
+            .cloned();
         let parent_id = clicked_category
             .as_ref()
             .and_then(|category| category.parent_id.clone())
             .filter(|parent_id| !parent_id.is_empty())
             .unwrap_or_else(|| category_id.clone());
+        let root_id = root_category_id(&category_id, &all_categories);
+
+        // The sidebar is an accordion: selecting any item in a root category
+        // expands that branch and collapses the other root categories.
+        collapsed_categories.update(|collapsed| {
+            collapsed.clear();
+            for category in &all_categories {
+                let is_root = category
+                    .parent_id
+                    .as_deref()
+                    .map_or(true, |parent_id| parent_id.is_empty())
+                    && !category.is_subcategory.unwrap_or(false);
+                if is_root && category.id != root_id {
+                    collapsed.insert(category.id.clone());
+                }
+            }
+        });
 
         let is_admin = token.get_untracked().is_some();
         let protected_category = clicked_category.filter(category_is_protected);
@@ -1930,23 +2151,19 @@ pub fn App() -> impl IntoView {
         }
 
         active.set(parent_id.clone());
-        active_child_tab.set((parent_id != category_id).then_some(category_id));
-        scroll_to_category_section(&parent_id);
+        let is_child_selection = parent_id != category_id;
+        active_child_tab.set(is_child_selection.then_some(category_id.clone()));
+        let scroll_id = if is_child_selection && subcategory_layout.get() == "vertical" {
+            category_id
+        } else {
+            parent_id
+        };
+        scroll_to_category_section(&scroll_id);
     });
 
     let handle_nav_select = Callback::new(move |category_id: String| {
         select_category.run(category_id);
         mobile_nav_open.set(false);
-    });
-
-    let toggle_category_collapsed = Callback::new(move |category_id: String| {
-        collapsed_categories.update(|collapsed| {
-            if collapsed.contains(&category_id) {
-                collapsed.remove(&category_id);
-            } else {
-                collapsed.insert(category_id);
-            }
-        });
     });
 
     let unlock_category = Callback::new(
@@ -2031,6 +2248,114 @@ pub fn App() -> impl IntoView {
         }
     };
 
+    let execute_search = Callback::new(move |_| {
+        let keyword = query.get().trim().to_string();
+        if keyword.is_empty() || search_engine.get() == "internal" {
+            return;
+        }
+        let engine = search_engine.get();
+        let base = if engine == "custom" {
+            custom_search_url.get()
+        } else {
+            SEARCH_ENGINES
+                .iter()
+                .find(|(id, _, _)| *id == engine)
+                .map(|(_, _, url)| (*url).to_string())
+                .unwrap_or_default()
+        };
+        if base.trim().is_empty() {
+            settings_message.set(Some("请先在设置中填写自定义搜索 URL。".to_string()));
+            show_settings.set(true);
+            return;
+        }
+        let search_url = format!("{}{}", base, js_sys::encode_uri_component(&keyword));
+        if let Some(browser_window) = window() {
+            let _ = browser_window.open_with_url(&search_url);
+        }
+    });
+
+    let save_preferences = Callback::new(move |_| {
+        let Some(auth_token) = token.get() else {
+            settings_message.set(Some("浏览偏好已保存在本机；登录管理员后可同步登录安全与搜索配置。".to_string()));
+            show_login.set(true);
+            return;
+        };
+
+        let expiry_number = expiry_value
+            .get()
+            .trim()
+            .parse::<u64>()
+            .unwrap_or(1)
+            .max(1);
+        let mut ui = ui_config.get_untracked();
+        if !ui.is_object() {
+            ui = json!({});
+        }
+        if let Some(object) = ui.as_object_mut() {
+            object.insert(
+                "subcategoryLayout".to_string(),
+                Value::String(subcategory_layout.get()),
+            );
+        }
+
+        let mut search = search_config.get_untracked();
+        if !search.is_object() {
+            search = json!({});
+        }
+        if let Some(object) = search.as_object_mut() {
+            object.insert(
+                "defaultEngine".to_string(),
+                Value::String(search_engine.get()),
+            );
+            object.insert(
+                "customEngineUrl".to_string(),
+                Value::String(custom_search_url.get()),
+            );
+        }
+
+        let mut website = website_config.get_untracked();
+        if !website.is_object() {
+            website = json!({});
+        }
+        if let Some(object) = website.as_object_mut() {
+            object.insert(
+                "passwordExpiry".to_string(),
+                json!({ "value": expiry_number, "unit": expiry_unit.get() }),
+            );
+            object.insert("singleDevice".to_string(), Value::Bool(single_device.get()));
+        }
+
+        settings_busy.set(true);
+        settings_message.set(None);
+        spawn_local(async move {
+            let result = async {
+                api::save_config(&auth_token, "ui", &ui).await?;
+                api::save_config(&auth_token, "search", &search).await?;
+                api::save_config(&auth_token, "website", &website).await?;
+                Ok::<(), api::SaveError>(())
+            }
+            .await;
+
+            settings_busy.set(false);
+            match result {
+                Ok(()) => {
+                    ui_config.set(ui);
+                    search_config.set(search);
+                    website_config.set(website);
+                    settings_message.set(Some("设置已保存，新登录策略立即生效。".to_string()));
+                }
+                Err(api::SaveError::Unauthorized) => {
+                    api::clear_token();
+                    token.set(None);
+                    needs_login.set(true);
+                    show_login.set(true);
+                    settings_message.set(Some("登录已失效，请重新登录后保存。".to_string()));
+                }
+                Err(error) => settings_message.set(Some(error.to_string())),
+            }
+        });
+    });
+
     let open_login = Callback::new(move |_: ()| show_login.set(true));
     let cancel_login = Callback::new(move |_: ()| show_login.set(false));
     let logout = Callback::new(move |_: ()| {
@@ -2067,12 +2392,30 @@ pub fn App() -> impl IntoView {
                     <span>"F-Nav Rust"</span>
                 </div>
                 <div class="search">
-                    <span class="search-icon">"⌕"</span>
+                    <button
+                        type="button"
+                        class="search-icon search-submit"
+                        aria-label="执行搜索"
+                        on:click=move |_| execute_search.run(())
+                    >
+                        "⌕"
+                    </button>
                     <input
                         type="search"
-                        placeholder="搜索标题、网址或描述"
+                        placeholder=move || {
+                            if is_internal_search.get() {
+                                "搜索标题、网址或描述".to_string()
+                            } else {
+                                "输入关键词后回车，在新标签页搜索互联网".to_string()
+                            }
+                        }
                         prop:value=move || query.get()
                         on:input=move |ev| query.set(event_target_value(&ev))
+                        on:keydown=move |ev| {
+                            if ev.key() == "Enter" {
+                                execute_search.run(());
+                            }
+                        }
                     />
                 </div>
                 <div
@@ -2219,7 +2562,6 @@ pub fn App() -> impl IntoView {
                                         has_children=has_children
                                         collapsed=collapsed
                                         on_select=handle_nav_select
-                                        on_toggle=toggle_category_collapsed
                                     />
                                 }
                             }
@@ -2338,6 +2680,7 @@ pub fn App() -> impl IntoView {
                                                         active_parent=active
                                                         active_child=active_child_tab
                                                         view_mode=card_view
+                                                        subcategory_layout=subcategory_layout
                                                         auth_token=token
                                                         unlock_tokens=category_tokens
                                                         on_manage=start_edit
@@ -2489,6 +2832,106 @@ pub fn App() -> impl IntoView {
                                 </section>
 
                                 <section class="settings-section">
+                                    <h3>"分类与搜索"</h3>
+                                    <div class="settings-row settings-row-stack">
+                                        <div>
+                                            <div class="settings-label">"子分类排布"</div>
+                                            <div class="settings-hint">"垂直依次排列，或使用横向标签切换"</div>
+                                        </div>
+                                        <div class="segmented-control">
+                                            <button
+                                                type="button"
+                                                class=move || if subcategory_layout.get() == "vertical" { "active" } else { "" }
+                                                on:click=move |_| subcategory_layout.set("vertical".to_string())
+                                            >
+                                                "垂直排列"
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class=move || if subcategory_layout.get() == "tab" { "active" } else { "" }
+                                                on:click=move |_| subcategory_layout.set("tab".to_string())
+                                            >
+                                                "横向标签"
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <div class="settings-row settings-row-stack">
+                                        <div>
+                                            <div class="settings-label">"默认搜索方式"</div>
+                                            <div class="settings-hint">"站内搜索会实时筛选书签；外部引擎在回车后打开新标签页"</div>
+                                        </div>
+                                        <select
+                                            class="settings-select"
+                                            prop:value=move || search_engine.get()
+                                            on:change=move |ev| search_engine.set(event_target_value(&ev))
+                                        >
+                                            {SEARCH_ENGINES
+                                                .iter()
+                                                .map(|(id, name, _)| {
+                                                    view! { <option value=id.to_string()>{name.to_string()}</option> }
+                                                })
+                                                .collect::<Vec<_>>()}
+                                        </select>
+                                    </div>
+                                    {move || {
+                                        (search_engine.get() == "custom").then(|| view! {
+                                            <label class="settings-field">
+                                                <span>"自定义搜索 URL"</span>
+                                                <input
+                                                    type="url"
+                                                    placeholder="https://example.com/search?q="
+                                                    prop:value=move || custom_search_url.get()
+                                                    on:input=move |ev| custom_search_url.set(event_target_value(&ev))
+                                                />
+                                                <small>"关键词会直接拼接在 URL 末尾。"</small>
+                                            </label>
+                                        })
+                                    }}
+                                </section>
+
+                                <section class="settings-section">
+                                    <h3>"登录安全"</h3>
+                                    <div class="settings-row settings-row-stack">
+                                        <div>
+                                            <div class="settings-label">"登录过期时间"</div>
+                                            <div class="settings-hint">"新登录会话在指定时间后失效；永久有效仅建议私人设备使用"</div>
+                                        </div>
+                                        <div class="expiry-controls">
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                aria-label="登录过期数值"
+                                                prop:value=move || expiry_value.get()
+                                                on:input=move |ev| expiry_value.set(event_target_value(&ev))
+                                            />
+                                            <select
+                                                aria-label="登录过期单位"
+                                                prop:value=move || expiry_unit.get()
+                                                on:change=move |ev| expiry_unit.set(event_target_value(&ev))
+                                            >
+                                                <option value="day">"天"</option>
+                                                <option value="week">"周"</option>
+                                                <option value="month">"月"</option>
+                                                <option value="year">"年"</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                    <label class="settings-check-row">
+                                        <input
+                                            type="checkbox"
+                                            prop:checked=move || single_device.get()
+                                            on:change=move |ev| {
+                                                single_device.set(event_target_checked(&ev));
+                                            }
+                                        />
+                                        <span>
+                                            <strong>"单设备登录"</strong>
+                                            <small>"开启后，同类型的新登录会使旧会话立即失效；关闭则允许多设备同时在线。"</small>
+                                        </span>
+                                    </label>
+                                </section>
+
+                                <section class="settings-section">
                                     <h3>"管理员与同步"</h3>
                                     <div class="settings-row">
                                         <div>
@@ -2554,6 +2997,20 @@ pub fn App() -> impl IntoView {
                                         </button>
                                     </div>
                                 </section>
+
+                                <div class="settings-save-bar">
+                                    <span class="settings-save-message">
+                                        {move || settings_message.get().unwrap_or_default()}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        class="primary-btn"
+                                        prop:disabled=move || settings_busy.get()
+                                        on:click=move |_| save_preferences.run(())
+                                    >
+                                        {move || if settings_busy.get() { "保存中…" } else { "保存偏好设置" }}
+                                    </button>
+                                </div>
 
                                 <BackupSection
                                     links=links

@@ -53,6 +53,7 @@ pub struct StorageResponse {
     pub token_valid: Option<bool>,
     pub totp_enabled: Option<bool>,
     pub capabilities: Option<Value>,
+    pub configs: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -61,6 +62,7 @@ pub struct LoginRequest<'a> {
     pub password: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub totp: Option<&'a str>,
+    pub client: &'static str,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

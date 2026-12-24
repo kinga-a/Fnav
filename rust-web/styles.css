@@ -65,19 +65,6 @@ button { cursor: pointer; }
 .nav-count { margin-left: auto; font-size: 12px; color: #94a3b8; }
 .nav-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .nav-row .nav-item { flex: 1 1 auto; width: auto; min-width: 0; }
-.nav-toggle {
-  flex: 0 0 24px;
-  width: 24px;
-  height: 28px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1;
-}
-.nav-toggle:hover { background: #e2e8f0; color: var(--blue); }
-
 .login-card {
   margin-top: auto; border: 1px solid var(--line); border-radius: 14px;
   padding: 12px; background: white; box-shadow: var(--shadow);
@@ -297,7 +284,6 @@ button { cursor: pointer; }
   .nav-list::-webkit-scrollbar { display: none; }
   .nav-row { flex: 0 0 auto; }
   .nav-item { width: auto; flex: 0 0 auto; }
-  .nav-toggle { width: 22px; height: 32px; }
   .nav-count { display: none; }
   .login-card { margin-top: 0; }
   .content { padding: 15px 12px calc(104px + env(safe-area-inset-bottom)); }
@@ -909,8 +895,6 @@ button { cursor: pointer; }
 }
 [data-theme="dark"] .fab-secondary:hover { background: #1e293b; }
 [data-theme="dark"] .modal-backdrop { background: rgba(2, 6, 23, .68); }
-[data-theme="dark"] .nav-toggle { color: #94a3b8; }
-[data-theme="dark"] .nav-toggle:hover { background: #1e293b; color: #93c5fd; }
 [data-theme="dark"] .card-context-menu {
   background: #111827;
   border-color: #334155;
@@ -1563,7 +1547,6 @@ button:disabled { opacity: .55; cursor: not-allowed; transform: none !important;
   .sidebar .nav-row { width: 100%; flex: 1 1 auto; }
   .sidebar .nav-item { width: 100%; flex: 1 1 auto; }
   .sidebar .nav-count { display: inline-flex; }
-  .sidebar .nav-toggle { width: 28px; height: 34px; }
   .sidebar .login-card,
   .sidebar .auth-box { margin-top: auto; }
 }
@@ -1979,4 +1962,178 @@ html.fnav-layout-morphing .grid .link-icon {
    keyframes when the morph suppression class is removed. */
 html.fnav-view-morphed .grid .link-card {
   animation: none !important;
+}
+
+/* iOS Safari zooms when a focused form control is smaller than 16px. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
+select,
+textarea {
+  font-size: 16px !important;
+}
+
+/* 搜索框左侧提交按钮 */
+button.search-icon.search-submit {
+  border: 0;
+  padding: 0;
+  line-height: 1;
+  cursor: pointer;
+  background: currentColor;
+}
+button.search-icon.search-submit:hover { color: var(--blue); }
+
+/* 设置页堆叠表单 */
+.settings-row-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+}
+.settings-select,
+.expiry-controls input,
+.expiry-controls select {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  color: var(--text);
+  padding: 0 12px;
+  outline: none;
+}
+.settings-select:focus,
+.expiry-controls input:focus,
+.expiry-controls select:focus,
+.settings-field input:focus,
+.settings-field textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+}
+.expiry-controls {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 10px;
+}
+.settings-field {
+  display: grid;
+  gap: 7px;
+  margin-top: 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+}
+.settings-field input,
+.settings-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  color: var(--text);
+  padding: 10px 12px;
+  outline: none;
+}
+.settings-field small {
+  color: #94a3b8;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.settings-check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: #f8fafc;
+  cursor: pointer;
+}
+.settings-check-row input {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--primary);
+}
+.settings-check-row strong,
+.settings-check-row small {
+  display: block;
+}
+.settings-check-row strong {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.settings-check-row small {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.settings-save-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 4px;
+}
+.settings-save-message {
+  margin-right: auto;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.settings-save-bar .primary-btn { min-width: 132px; }
+.settings-save-bar .primary-btn[disabled] { opacity: .6; cursor: wait; }
+
+[data-theme="dark"] .settings-select,
+[data-theme="dark"] .expiry-controls input,
+[data-theme="dark"] .expiry-controls select,
+[data-theme="dark"] .settings-field input,
+[data-theme="dark"] .settings-field textarea,
+[data-theme="dark"] .settings-check-row {
+  background: #0f172a;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+[data-theme="dark"] .settings-check-row small,
+[data-theme="dark"] .settings-save-message { color: #94a3b8; }
+
+/* 子分类垂直依次排列 */
+.subcategory-vertical-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.subcategory-vertical-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.subcategory-group {
+  min-width: 0;
+  scroll-margin-top: 84px;
+}
+.subcategory-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: #475569;
+  font-size: 14px;
+  font-weight: 750;
+}
+.subcategory-heading .subcategory-count {
+  background: #f1f5f9;
+  color: #64748b;
+}
+.category-locked-panel.is-compact {
+  gap: 10px;
+  padding: 16px;
+}
+
+@media (max-width: 480px) {
+  .expiry-controls { grid-template-columns: 96px minmax(0, 1fr); }
+  .settings-save-bar { align-items: stretch; flex-direction: column; }
+  .settings-save-bar .primary-btn { width: 100%; }
+  .settings-save-message { margin-right: 0; }
+  .subcategory-vertical-list { gap: 20px; }
 }

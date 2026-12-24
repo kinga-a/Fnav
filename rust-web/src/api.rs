@@ -329,7 +329,11 @@ pub async fn save_categories(token: &str, categories: &[Category]) -> Result<(),
 }
 
 pub async fn login(password: &str, totp: Option<&str>) -> Result<LoginResponse, String> {
-    let body = LoginRequest { password, totp };
+    let body = LoginRequest {
+        password,
+        totp,
+        client: "web",
+    };
     let response = Request::post("/api/auth")
         .json(&body)
         .map_err(|e| format!("登录请求构造失败：{e}"))?
@@ -348,4 +352,42 @@ pub async fn login(password: &str, totp: Option<&str>) -> Result<LoginResponse, 
     } else {
         Err(data.error.unwrap_or_else(|| format!("登录失败：HTTP {status}")))
     }
+}
+
+#[derive(Serialize)]
+struct ConfigSaveRequest<'a> {
+    #[serde(rename = "saveConfig")]
+    save_config: &'a str,
+    config: &'a serde_json::Value,
+}
+
+pub async fn save_config(
+    token: &str,
+    section: &str,
+    config: &serde_json::Value,
+) -> Result<(), SaveError> {
+    let body = ConfigSaveRequest {
+        save_config: section,
+        config,
+    };
+    let response = Request::post("/api/storage")
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&body)
+        .map_err(|e| SaveError::Network(format!("请求构造失败：{e}")))?
+        .send()
+        .await
+        .map_err(|e| SaveError::Network(e.to_string()))?;
+
+    if response.status() == 401 {
+        return Err(SaveError::Unauthorized);
+    }
+    if !response.ok() {
+        let message = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "服务器未返回详细信息".to_string());
+        return Err(SaveError::Rejected(response.status(), message));
+    }
+    Ok(())
 }
