@@ -337,6 +337,52 @@ fn normalize_site_url(raw: &str) -> String {
     }
 }
 
+fn has_explicit_url_scheme(value: &str) -> bool {
+    let Some(scheme_end) = value.find("://") else {
+        return false;
+    };
+    let scheme = &value[..scheme_end];
+    let mut chars = scheme.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphabetic())
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
+}
+
+// Keep this aligned with src/utils/urlDuplicate.ts in the React version.
+fn normalize_url_for_dedup(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let value = if has_explicit_url_scheme(trimmed) {
+        trimmed.to_string()
+    } else {
+        format!("https://{trimmed}")
+    };
+
+    match web_sys::Url::new(&value) {
+        Ok(url) => {
+            let hostname = url.hostname().to_lowercase();
+            let _ = url.set_hostname(&hostname);
+
+            let protocol = url.protocol();
+            let port = url.port();
+            if (protocol == "https:" && port == "443")
+                || (protocol == "http:" && port == "80")
+            {
+                let _ = url.set_port("");
+            }
+
+            let mut href = url.href();
+            if url.pathname() == "/"
+                && url.search().is_empty()
+                && url.hash().is_empty()
+                && href.ends_with('/')
+            {
+                href.pop();
+            }
+            href
+        }
+        Err(_) => value.to_lowercase(),
+    }
+}
+
 fn site_origin_and_domain(raw_url: &str) -> (String, String) {
     let normalized = normalize_site_url(raw_url);
     let without_scheme = normalized
@@ -401,7 +447,7 @@ fn LinkForm(
     categories: Vec<Category>,
     default_category: String,
     initial: Option<LinkItem>,
-    on_submit: Callback<LinkFormInput>,
+    on_submit: Callback<LinkFormInput, Result<(), String>>,
     on_cancel: Callback<()>,
     on_delete: Option<Callback<String>>,
     dirty_state: RwSignal<bool>,
@@ -575,7 +621,7 @@ fn LinkForm(
             icon_url_for_source(&icon_type, &url_value)
         };
         let keep_open = batch_mode.get() && !is_editing;
-        on_submit.run(LinkFormInput {
+        if let Err(message) = on_submit.run(LinkFormInput {
             id: submit_id.clone(),
             title: title_value,
             url: url_value,
@@ -586,7 +632,10 @@ fn LinkForm(
             icon,
             icon_type,
             keep_open,
-        });
+        }) {
+            metadata_message.set(Some((message, true)));
+            return;
+        }
 
         if keep_open {
             title.set(String::new());
@@ -917,6 +966,7 @@ fn LoginPanel(
 #[component]
 fn CategoryNav(
     category: Category,
+    categories: RwSignal<Vec<Category>>,
     active: RwSignal<String>,
     count: usize,
     locked: bool,
@@ -926,9 +976,33 @@ fn CategoryNav(
     on_select: Callback<String>,
 ) -> impl IntoView {
     let id = category.id.clone();
-    let label = category.name.clone();
+    let initial_label = category.name.clone();
+    let initial_icon = category.icon.clone().unwrap_or_default();
     let button_id = id.clone();
     let is_common = id == "common";
+    let label = Memo::new({
+        let id = id.clone();
+        let initial_label = initial_label.clone();
+        move |_| {
+            categories
+                .get()
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| item.name.clone())
+                .unwrap_or_else(|| initial_label.clone())
+        }
+    });
+    let icon_source = Memo::new({
+        let id = id.clone();
+        move |_| {
+            categories
+                .get()
+                .iter()
+                .find(|item| item.id == id)
+                .and_then(|item| item.icon.clone())
+                .unwrap_or_else(|| initial_icon.clone())
+        }
+    });
 
     view! {
         <div class=move || if child { "nav-row is-child-row" } else { "nav-row" }>
@@ -955,10 +1029,38 @@ fn CategoryNav(
                 }
                 on:click=move |_| on_select.run(button_id.clone())
             >
-                {is_common.then(|| view! {
-                    <span class="nav-leading-icon nav-star-icon" aria-hidden="true"></span>
-                })}
-                <span class="nav-label">{label}</span>
+                {move || {
+                    if is_common {
+                        view! {
+                            <span class="nav-leading-icon nav-star-icon" aria-hidden="true"></span>
+                        }
+                        .into_any()
+                    } else if !child {
+                        let current_label = label.get();
+                        let current_icon = icon_source.get();
+                        if is_image_category_icon(&current_icon) {
+                            view! {
+                                <span class="nav-leading-icon nav-category-image" aria-hidden="true">
+                                    <img src=current_icon alt="" />
+                                </span>
+                            }
+                            .into_any()
+                        } else {
+                            let icon_key =
+                                category_icon_key(&current_label, Some(current_icon.as_str()));
+                            view! {
+                                <span
+                                    class=format!("nav-leading-icon cat-icon-{icon_key}")
+                                    aria-hidden="true"
+                                ></span>
+                            }
+                            .into_any()
+                        }
+                    } else {
+                        ().into_any()
+                    }
+                }}
+                <span class="nav-label">{move || label.get()}</span>
                 {locked.then(|| view! { <span class="nav-lock" aria-hidden="true"></span> })}
                 <span class="nav-count">{count}</span>
                 {has_children.then(|| view! {
@@ -976,12 +1078,126 @@ fn CategoryNav(
     }
 }
 
+#[component]
+fn CategoryIconPicker(value: RwSignal<String>) -> impl IntoView {
+    view! {
+        <div class="category-icon-picker" role="radiogroup" aria-label="分类图标">
+            <For
+                each=move || CATEGORY_ICONS.iter().copied()
+                key=|(key, _)| key.to_string()
+                children=move |(key, label)| {
+                    let glyph_class = format!("category-icon-glyph cat-icon-{key}");
+                    view! {
+                        <button
+                            type="button"
+                            role="radio"
+                            aria-checked=move || (value.get() == key).to_string()
+                            title=label
+                            aria-label=label
+                            class=move || {
+                                if value.get() == key {
+                                    "category-icon-option active"
+                                } else {
+                                    "category-icon-option"
+                                }
+                            }
+                            on:click=move |_| value.set(key.to_string())
+                        >
+                            <span class=glyph_class aria-hidden="true"></span>
+                        </button>
+                    }
+                }
+            />
+        </div>
+    }
+}
+
 fn category_is_protected(category: &Category) -> bool {
     category.has_password == Some(true)
         || category
             .password
             .as_deref()
             .is_some_and(|password| !password.trim().is_empty())
+}
+
+const CATEGORY_ICONS: &[(&str, &str)] = &[
+    ("folder", "文件夹"),
+    ("star", "星标"),
+    ("wrench", "工具"),
+    ("globe", "网络"),
+    ("image", "图片"),
+    ("cpu", "AI"),
+    ("server", "服务器"),
+    ("cloud", "云服务"),
+    ("code", "代码开发"),
+    ("book", "阅读文档"),
+    ("media", "影音"),
+    ("shield", "安全加密"),
+    ("flask", "测试"),
+];
+
+fn is_image_category_icon(value: &str) -> bool {
+    let value = value.trim();
+    value.starts_with("http://")
+        || value.starts_with("https://")
+        || value.starts_with("//")
+        || value.starts_with('/')
+        || value.starts_with("data:image/")
+}
+
+fn infer_category_icon_key(name: &str) -> &'static str {
+    let value = name.to_lowercase();
+    let matches_any = |needles: &[&str]| needles.iter().any(|needle| value.contains(needle));
+
+    if matches_any(&["常用", "推荐", "star", "favorite"]) {
+        "star"
+    } else if matches_any(&["图片", "图像", "照片", "壁纸", "image", "photo", "picture"]) {
+        "image"
+    } else if matches_any(&["网络", "网址", "网站", "链接", "network", "internet", "web", "globe"]) {
+        "globe"
+    } else if matches_any(&["人工智能", "智能", "机器人", "ai", "gpt", "llm"]) {
+        "cpu"
+    } else if matches_any(&["服务器", "服务", "server", "database", "数据库"]) {
+        "server"
+    } else if matches_any(&["云", "cloud"]) {
+        "cloud"
+    } else if matches_any(&["代码", "开发", "程序", "编程", "code", "dev", "api"]) {
+        "code"
+    } else if matches_any(&["书", "阅读", "文档", "book", "read", "doc"]) {
+        "book"
+    } else if matches_any(&["视频", "音乐", "影音", "电影", "media", "music", "video", "film"]) {
+        "media"
+    } else if matches_any(&["加密", "密码", "安全", "私人", "encrypt", "password", "security"]) {
+        "shield"
+    } else if matches_any(&["测试", "test", "demo", "lab"]) {
+        "flask"
+    } else if matches_any(&["工具", "tool", "app"]) {
+        "wrench"
+    } else {
+        "folder"
+    }
+}
+
+fn category_icon_key(name: &str, icon: Option<&str>) -> String {
+    let raw = icon.unwrap_or("").trim();
+
+    // Historical data used a generic Folder icon. Infer from the category name
+    // once, while explicit lowercase "folder" remains the user's manual choice.
+    if raw.is_empty() || raw == "Folder" {
+        return infer_category_icon_key(name).to_string();
+    }
+
+    let normalized = raw.to_ascii_lowercase();
+    let known = CATEGORY_ICONS
+        .iter()
+        .any(|(key, _)| *key == normalized);
+    if known {
+        normalized
+    } else if is_image_category_icon(raw) {
+        "folder".to_string()
+    } else {
+        infer_category_icon_key(name).to_string()
+    }
 }
 
 fn descendant_ids(category_id: &str, categories: &[Category]) -> HashSet<String> {
@@ -1620,12 +1836,14 @@ fn CategoryManagerModal(
     let editing_id = RwSignal::new(None::<String>);
     let edit_name = RwSignal::new(String::new());
     let edit_parent = RwSignal::new(String::new());
+    let edit_icon = RwSignal::new("folder".to_string());
     let edit_password = RwSignal::new(String::new());
     let edit_clear_password = RwSignal::new(false);
     let edit_weight = RwSignal::new(0_i64);
 
     let new_name = RwSignal::new(String::new());
     let new_parent = RwSignal::new(String::new());
+    let new_icon = RwSignal::new("folder".to_string());
     let new_password = RwSignal::new(String::new());
 
     let ordered_categories = Memo::new(move |_| order_categories(&draft.get()));
@@ -1646,6 +1864,12 @@ fn CategoryManagerModal(
         editing_id.set(Some(category.id.clone()));
         edit_name.set(category.name.clone());
         edit_parent.set(category.parent_id.clone().unwrap_or_default());
+        let icon_source = category.icon.clone().unwrap_or_default();
+        edit_icon.set(if is_image_category_icon(&icon_source) {
+            icon_source
+        } else {
+            category_icon_key(&category.name, category.icon.as_deref())
+        });
         edit_password.set(String::new());
         edit_clear_password.set(false);
         edit_weight.set(category.weight.unwrap_or(0));
@@ -1663,6 +1887,7 @@ fn CategoryManagerModal(
             return;
         }
         let parent_id = edit_parent.get();
+        let icon = edit_icon.get();
         let password = edit_password.get();
         let clear_password = edit_clear_password.get();
         let weight = edit_weight.get();
@@ -1670,6 +1895,7 @@ fn CategoryManagerModal(
         draft.update(|categories| {
             if let Some(category) = categories.iter_mut().find(|cat| cat.id == id) {
                 category.name = name;
+                category.icon = Some(icon.clone());
                 category.parent_id = if parent_id.is_empty() { None } else { Some(parent_id) };
                 category.is_subcategory = Some(!category.parent_id.as_deref().unwrap_or_default().is_empty());
                 category.weight = Some(weight);
@@ -1745,6 +1971,7 @@ fn CategoryManagerModal(
             return;
         }
         let parent_id = new_parent.get();
+        let icon = new_icon.get();
         let password = new_password.get().trim().to_string();
         let max_weight = draft
             .get_untracked()
@@ -1761,7 +1988,7 @@ fn CategoryManagerModal(
             categories.push(Category {
                 id: format!("{now}-{random}"),
                 name,
-                icon: Some("Folder".to_string()),
+                icon: Some(icon),
                 password: if has_password { Some(password) } else { None },
                 has_password: Some(has_password),
                 parent_id: if is_subcategory { Some(parent_id) } else { None },
@@ -1772,6 +1999,7 @@ fn CategoryManagerModal(
         });
         new_name.set(String::new());
         new_parent.set(String::new());
+        new_icon.set("folder".to_string());
         new_password.set(String::new());
     });
 
@@ -1803,6 +2031,10 @@ fn CategoryManagerModal(
                             let indent = category.parent_id.is_some()
                                 || category.is_subcategory.unwrap_or(false);
                             let has_password = category_is_protected(&category);
+                            let row_icon_source = category.icon.clone().unwrap_or_default();
+                            let row_is_image = is_image_category_icon(&row_icon_source);
+                            let row_icon_key =
+                                category_icon_key(&category.name, category.icon.as_deref());
 
                             view! {
                                 <div class=if indent { "category-row is-child" } else { "category-row" }>
@@ -1816,6 +2048,10 @@ fn CategoryManagerModal(
                                                         prop:value=move || edit_name.get()
                                                         on:input=move |ev| edit_name.set(event_target_value(&ev))
                                                     />
+                                                </div>
+                                                <div class="category-edit-line category-icon-field">
+                                                    <span>"分类图标"</span>
+                                                    <CategoryIconPicker value=edit_icon />
                                                 </div>
                                                 <div class="category-edit-line">
                                                     <label>"父分类"</label>
@@ -1890,6 +2126,24 @@ fn CategoryManagerModal(
                                             <div class="category-view">
                                                 <div class="category-name">
                                                     {indent.then(|| view! { <span class="child-mark">"└"</span> })}
+                                                    {(!indent).then(|| {
+                                                        if row_is_image {
+                                                            view! {
+                                                                <span class="category-row-icon category-row-image" aria-hidden="true">
+                                                                    <img src=row_icon_source.clone() alt="" />
+                                                                </span>
+                                                            }
+                                                            .into_any()
+                                                        } else {
+                                                            view! {
+                                                                <span
+                                                                    class=format!("category-row-icon cat-icon-{row_icon_key}")
+                                                                    aria-hidden="true"
+                                                                ></span>
+                                                            }
+                                                            .into_any()
+                                                        }
+                                                    })}
                                                     {has_password.then(|| view! { <span class="inline-lock" aria-hidden="true"></span> })}
                                                     <span>{category.name.clone()}</span>
                                                     <span class="weight-badge">{format!("w:{}", category.weight.unwrap_or(0))}</span>
@@ -1925,6 +2179,10 @@ fn CategoryManagerModal(
                             prop:value=move || new_name.get()
                             on:input=move |ev| new_name.set(event_target_value(&ev))
                         />
+                    </div>
+                    <div class="category-edit-line category-icon-field">
+                        <span>"分类图标"</span>
+                        <CategoryIconPicker value=new_icon />
                     </div>
                     <div class="category-edit-line">
                         <label>"父分类"</label>
@@ -2861,7 +3119,7 @@ pub fn App() -> impl IntoView {
         }
     });
 
-    let submit_link = Callback::new(move |input: LinkFormInput| {
+    let submit_link = Callback::new(move |input: LinkFormInput| -> Result<(), String> {
         let LinkFormInput {
             id: edit_id,
             title,
@@ -2879,6 +3137,20 @@ pub fn App() -> impl IntoView {
         } else {
             format!("https://{raw_url}")
         };
+
+        let normalized_url = normalize_url_for_dedup(&url);
+        if let Some(duplicate) = links.get_untracked().iter().find(|link| {
+            edit_id
+                .as_ref()
+                .map_or(true, |current_id| &link.id != current_id)
+                && normalize_url_for_dedup(&link.url) == normalized_url
+        }) {
+            return Err(format!(
+                "链接已存在：「{}」({})",
+                duplicate.title, duplicate.url
+            ));
+        }
+
         let description = if description.is_empty() {
             None
         } else {
@@ -2952,6 +3224,7 @@ pub fn App() -> impl IntoView {
             show_form.set(false);
             editing_id.set(None);
         }
+        Ok(())
     });
 
     let start_edit = Callback::new(move |id: String| {
@@ -3505,6 +3778,7 @@ pub fn App() -> impl IntoView {
                                 view! {
                                     <CategoryNav
                                         category=category
+                                        categories=categories
                                         active=active
                                         count=count
                                         locked=locked
