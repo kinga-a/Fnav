@@ -610,11 +610,11 @@ const ImportModal: React.FC<ImportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-lg overflow-hidden border border-slate-200 dark:border-slate-700">
-        
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm">
+      <div className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl w-full max-w-lg max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden border border-slate-200 dark:border-slate-700">
+
         {/* Header */}
-        <div className="flex justify-between items-center p-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
+        <div className="shrink-0 flex justify-between items-center p-4 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
           <h3 className="text-lg font-semibold dark:text-white flex items-center gap-2">
             <Upload size={20} className="text-blue-500"/> 导入书签
           </h3>
@@ -624,12 +624,12 @@ const ImportModal: React.FC<ImportModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-6">
-            
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [webkit-overflow-scrolling:touch] p-4 sm:p-6">
+
             {step === 'upload' && (
-                <div className="space-y-4">
+                <div className="space-y-3 sm:space-y-4">
                     {/* HTML Import Option */}
-                    <div className="flex flex-col items-center justify-center space-y-4 py-8 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                    <div className="flex flex-col items-center justify-center gap-3 py-5 sm:gap-4 sm:py-8 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                          onClick={() => fileInputRef.current?.click()}>
                         <input 
                             type="file" 
@@ -646,7 +646,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
                             </div>
                         ) : (
                             <>
-                                <div className="p-4 bg-blue-100 dark:bg-blue-900/30 rounded-full text-blue-600 dark:text-blue-400">
+                                <div className="p-3 sm:p-4 bg-blue-100 dark:bg-blue-900/30 rounded-full text-blue-600 dark:text-blue-400">
                                     <FileText size={32} />
                                 </div>
                                 <div className="text-center">
@@ -658,7 +658,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
                     </div>
                     
                     {/* JSON Import Option */}
-                    <div className="flex flex-col items-center justify-center space-y-4 py-8 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                    <div className="flex flex-col items-center justify-center gap-3 py-5 sm:gap-4 sm:py-8 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                          onClick={() => jsonFileInputRef.current?.click()}>
                         <input 
                             type="file" 
@@ -675,7 +675,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
                             </div>
                         ) : (
                             <>
-                                <div className="p-4 bg-green-100 dark:bg-green-900/30 rounded-full text-green-600 dark:text-green-400">
+                                <div className="p-3 sm:p-4 bg-green-100 dark:bg-green-900/30 rounded-full text-green-600 dark:text-green-400">
                                     <Database size={32} />
                                 </div>
                                 <div className="text-center">
@@ -687,7 +687,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
                     </div>
 
                     {/* Links-only Import Option */}
-                    <div className="flex flex-col items-center justify-center space-y-4 py-8 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                    <div className="flex flex-col items-center justify-center gap-3 py-5 sm:gap-4 sm:py-8 border-2 border-dashed border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                          onClick={() => linksFileInputRef.current?.click()}>
                         <input
                             type="file"
@@ -704,7 +704,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
                             </div>
                         ) : (
                             <>
-                                <div className="p-4 bg-purple-100 dark:bg-purple-900/30 rounded-full text-purple-600 dark:text-purple-400">
+                                <div className="p-3 sm:p-4 bg-purple-100 dark:bg-purple-900/30 rounded-full text-purple-600 dark:text-purple-400">
                                     <ListTree size={32} />
                                 </div>
                                 <div className="text-center">
@@ -947,7 +947,7 @@ const ImportModal: React.FC<ImportModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-3 bg-slate-50 dark:bg-slate-800/50">
+        <div className="shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-slate-200 dark:border-slate-700 flex justify-end gap-3 bg-slate-50 dark:bg-slate-800/50">
             {step === 'upload' ? (
                 <button onClick={handleClose} className="px-4 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors">取消</button>
             ) : (
