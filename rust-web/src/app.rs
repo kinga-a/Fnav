@@ -18,6 +18,8 @@ const SUBCATEGORY_LAYOUT_KEY: &str = "fnav_subcategory_layout";
 const SEARCH_ENGINE_KEY: &str = "fnav_search_engine";
 const CUSTOM_SEARCH_URL_KEY: &str = "fnav_custom_search_url";
 const SITE_ICON_KEY: &str = "fnav_site_icon";
+const SITE_NAME_KEY: &str = "fnav_site_name";
+const DEFAULT_SITE_NAME: &str = "F-Nav";
 
 fn initial_card_view() -> String {
     api::local_storage()
@@ -128,21 +130,59 @@ async fn process_site_icon(file: &web_sys::File) -> Result<String, String> {
 }
 
 fn extract_site_icon(configs: &Value) -> Option<String> {
-    let from_website = configs.get("website").and_then(|website| {
-        website
+    // website 段存在图标字段时，空字符串也是有效状态：表示管理员已恢复默认，
+    // 需要用它覆盖本机旧 data URL，而不是继续保留 localStorage 中的图标。
+    if let Some(website) = configs.get("website") {
+        if let Some(value) = website
             .get("faviconUrl")
             .or_else(|| website.get("siteIcon"))
-    });
-    let from_ai = configs
-        .get("ai")
-        .and_then(|ai| ai.get("faviconUrl"));
+        {
+            return Some(value.as_str().unwrap_or_default().trim().to_string());
+        }
+    }
 
-    from_website
-        .or(from_ai)
+    // 兼容旧配置：仅当 website 没有显式图标字段时，才回退到 ai.faviconUrl。
+    configs
+        .get("ai")
+        .and_then(|ai| ai.get("faviconUrl"))
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|icon| !icon.is_empty())
         .map(ToOwned::to_owned)
+}
+
+fn extract_site_name(configs: &Value) -> Option<String> {
+    // 与站点图标相同：website 段显式返回空字符串时，表示恢复默认名称。
+    if let Some(website) = configs.get("website") {
+        if let Some(value) = website
+            .get("title")
+            .or_else(|| website.get("siteName"))
+            .or_else(|| website.get("navigationName"))
+        {
+            return Some(value.as_str().unwrap_or_default().trim().to_string());
+        }
+    }
+
+    // 兼容旧 React 配置；website 没有显式名称字段时才回退到 ai 段。
+    configs
+        .get("ai")
+        .and_then(|ai| {
+            ai.get("websiteTitle")
+                .or_else(|| ai.get("navigationName"))
+        })
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn display_site_name(name: &str) -> String {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        DEFAULT_SITE_NAME.to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn is_remote_site_icon(value: &str) -> bool {
@@ -2439,7 +2479,7 @@ pub fn App() -> impl IntoView {
     let ui_config = RwSignal::new(json!({}));
     let search_config = RwSignal::new(json!({}));
     let website_config = RwSignal::new(json!({}));
-    let site_name = RwSignal::new("F-Nav".to_string());
+    let site_name = RwSignal::new(initial_text_preference(SITE_NAME_KEY));
     let initial_site_icon = initial_text_preference(SITE_ICON_KEY);
     let site_icon = RwSignal::new(initial_site_icon.clone());
     let site_icon_url = RwSignal::new(
@@ -2791,21 +2831,16 @@ pub fn App() -> impl IntoView {
                     }
 
                     if let Some(configs) = data.configs {
-                        if let Some(title) = configs
-                            .get("ai")
-                            .and_then(|ai| ai.get("websiteTitle"))
-                            .or_else(|| configs.get("website").and_then(|site| site.get("title")))
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .filter(|title| !title.is_empty())
-                        {
-                            site_name.set(title.to_string());
+                        if let Some(title) = extract_site_name(&configs) {
+                            site_name.set(title);
                         }
 
                         if let Some(icon) = extract_site_icon(&configs) {
-                            if is_remote_site_icon(&icon) {
-                                site_icon_url.set(icon.clone());
-                            }
+                            site_icon_url.set(
+                                is_remote_site_icon(&icon)
+                                    .then(|| icon.clone())
+                                    .unwrap_or_default(),
+                            );
                             site_icon.set(icon);
                         }
 
@@ -2927,6 +2962,16 @@ pub fn App() -> impl IntoView {
                 let color = if mode == "dark" { "#0f172a" } else { "#f8fafc" };
                 let _ = meta.set_attribute("content", color);
             }
+        }
+    });
+
+    Effect::new(move |_| {
+        let name = site_name.get();
+        if let Some(storage) = api::local_storage() {
+            let _ = storage.set_item(SITE_NAME_KEY, &name);
+        }
+        if let Some(document) = window().and_then(|browser_window| browser_window.document()) {
+            let _ = document.set_title(&display_site_name(&name));
         }
     });
 
@@ -3835,6 +3880,10 @@ pub fn App() -> impl IntoView {
                 "faviconUrl".to_string(),
                 Value::String(site_icon.get()),
             );
+            object.insert(
+                "title".to_string(),
+                Value::String(site_name.get().trim().to_string()),
+            );
         }
 
         settings_busy.set(true);
@@ -3854,7 +3903,7 @@ pub fn App() -> impl IntoView {
                     ui_config.set(ui);
                     search_config.set(search);
                     website_config.set(website);
-                    settings_message.set(Some("设置已保存，新登录策略立即生效。".to_string()));
+                    settings_message.set(Some("设置已保存并同步。".to_string()));
                 }
                 Err(api::SaveError::Unauthorized) => {
                     api::clear_token();
@@ -3911,7 +3960,7 @@ pub fn App() -> impl IntoView {
                                 {move || {
                                     let icon = site_icon.get();
                                     if icon.trim().is_empty() {
-                                        site_name.get().chars().next().unwrap_or('F').to_string().into_any()
+                                        display_site_name(&site_name.get()).chars().next().unwrap_or('F').to_string().into_any()
                                     } else {
                                         view! {
                                             <img class="profile-avatar-image" src=icon alt="" />
@@ -3920,8 +3969,8 @@ pub fn App() -> impl IntoView {
                                     }
                                 }}
                             </div>
-                            <div class="profile-name" title=move || site_name.get()>
-                                {move || site_name.get()}
+                            <div class="profile-name" title=move || display_site_name(&site_name.get())>
+                                {move || display_site_name(&site_name.get())}
                             </div>
                             <button
                                 type="button"
@@ -4407,6 +4456,18 @@ pub fn App() -> impl IntoView {
 
                                 <section class="settings-section">
                                     <h3>"外观"</h3>
+                                    <label class="settings-field site-name-field">
+                                        <span>"站点名称"</span>
+                                        <input
+                                            type="text"
+                                            placeholder=DEFAULT_SITE_NAME
+                                            aria-label="站点名称"
+                                            maxlength="40"
+                                            prop:value=move || site_name.get()
+                                            on:input=move |ev| site_name.set(event_target_value(&ev))
+                                        />
+                                        <small>"用于侧边栏名称和浏览器标签标题；留空则显示默认名称。"</small>
+                                    </label>
                                     <div class="settings-row settings-row-stack site-icon-setting">
                                         <div class="site-icon-head">
                                             <div class="site-icon-copy">
@@ -4419,7 +4480,7 @@ pub fn App() -> impl IntoView {
                                                 {move || {
                                                     let icon = site_icon.get();
                                                     if icon.trim().is_empty() {
-                                                        site_name.get().chars().next().unwrap_or('F').to_string().into_any()
+                                                        display_site_name(&site_name.get()).chars().next().unwrap_or('F').to_string().into_any()
                                                     } else {
                                                         view! {
                                                             <img src=icon alt="" />

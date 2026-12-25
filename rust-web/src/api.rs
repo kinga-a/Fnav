@@ -202,7 +202,9 @@ pub async fn check_auth(token: &Option<String>) -> Result<StorageResponse, Strin
 }
 
 pub async fn load_storage(token: &Option<String>) -> Result<StorageResponse, String> {
-    let url = "/api/storage?getConfig=true&readOnly=true";
+    // 后端仅在逗号批量配置路径返回 configs；单独的 true 只返回 links/categories。
+    // 显式列出 Rust 端会读取的配置段，true 同时让后端返回完整聚合配置。
+    let url = "/api/storage?getConfig=true,ai,website,ui,search&readOnly=true";
     let mut request = with_auth(Request::get(url), token);
     if let Some(tokens) = category_tokens_json() {
         request = request.header("X-Category-Tokens", &tokens);

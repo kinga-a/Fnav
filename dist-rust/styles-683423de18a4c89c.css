@@ -2827,6 +2827,13 @@ button.search-icon.search-submit:hover { color: var(--blue); }
   align-items: stretch;
   gap: 11px;
 }
+.site-name-field {
+  margin: 0 0 14px;
+}
+.site-name-field input {
+  min-height: 42px;
+  font-size: 16px;
+}
 .site-icon-setting { gap: 12px; }
 .site-icon-head {
   display: flex;
@@ -2887,7 +2894,7 @@ button.search-icon.search-submit:hover { color: var(--blue); }
   border-radius: 10px;
   background: #f8fafc;
   color: var(--text);
-  font-size: 13px;
+  font-size: 16px;
 }
 .site-icon-url-row input:focus {
   outline: none;
