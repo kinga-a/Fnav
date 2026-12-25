@@ -5,7 +5,7 @@ window.wasmBindings = bindings;
 let wasm;
 try {
 
-    wasm = await init({ module_or_path: '/fnav-rust-web-c0bd27ad3652d0c0_bg.wasm' });
+    wasm = await init({ module_or_path: '/fnav-rust-web-edfa2703c897cca4_bg.wasm' });
 } catch (error) {
     dispatchEvent(new CustomEvent("TrunkApplicationStartupFailed", {detail: {error}}));
     throw error;

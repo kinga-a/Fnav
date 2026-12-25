@@ -2328,45 +2328,58 @@ fn CategoryManagerModal(
 
                 <div class="category-add">
                     <div class="category-add-title">"新增分类"</div>
-                    <div class="category-edit-line">
+                    <div class="category-add-name-row">
                         <input
                             placeholder="分类名称"
                             prop:value=move || new_name.get()
                             on:input=move |ev| new_name.set(event_target_value(&ev))
+                            on:keydown=move |ev| {
+                                if ev.key() == "Enter" {
+                                    ev.prevent_default();
+                                    add_category.run(());
+                                }
+                            }
                         />
+                        <button type="button" class="add-category-btn" on:click=move |_| add_category.run(())>
+                            <span class="category-action-full">"添加分类"</span>
+                            <span class="category-action-compact">"添加"</span>
+                        </button>
                     </div>
                     <div class="category-edit-line category-icon-field">
                         <span>"分类图标"</span>
                         <CategoryIconPicker value=new_icon />
                     </div>
-                    <div class="category-edit-line">
-                        <label>"父分类"</label>
-                        <SelectMenu
-                            value=new_parent
-                            aria_label="新增分类父级"
-                            options=Signal::derive(move || {
-                                let mut options = vec![SelectOption::new("", "顶级分类")];
-                                options.extend(
-                                    parent_options(None)
-                                        .into_iter()
-                                        .map(|parent| SelectOption::new(parent.id, parent.name)),
-                                );
-                                options
-                            })
-                        />
+                    <div class="category-meta-grid">
+                        <div class="category-meta-field">
+                            <span class="category-meta-label">"父分类"</span>
+                            <SelectMenu
+                                value=new_parent
+                                aria_label="新增分类父级"
+                                options=Signal::derive(move || {
+                                    let mut options = vec![SelectOption::new("", "顶级分类")];
+                                    options.extend(
+                                        parent_options(None)
+                                            .into_iter()
+                                            .map(|parent| SelectOption::new(parent.id, parent.name)),
+                                    );
+                                    options
+                                })
+                            />
+                        </div>
+                        <div class="category-meta-field">
+                            <span class="category-meta-label">
+                                <span class="inline-lock" aria-hidden="true"></span>
+                                <span class="category-label-full">"分类密码"</span>
+                                <span class="category-label-compact">"密码"</span>
+                            </span>
+                            <input
+                                type="password"
+                                placeholder="可选"
+                                prop:value=move || new_password.get()
+                                on:input=move |ev| new_password.set(event_target_value(&ev))
+                            />
+                        </div>
                     </div>
-                    <div class="category-edit-line">
-                        <span class="inline-lock" aria-hidden="true"></span>
-                        <input
-                            type="password"
-                            placeholder="分类密码（可选）"
-                            prop:value=move || new_password.get()
-                            on:input=move |ev| new_password.set(event_target_value(&ev))
-                        />
-                    </div>
-                    <button type="button" class="add-category-btn" on:click=move |_| add_category.run(())>
-                        "添加分类"
-                    </button>
                 </div>
 
                 <div class="category-modal-foot">
