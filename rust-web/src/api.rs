@@ -315,6 +315,53 @@ pub async fn fetch_link_metadata(raw_url: &str) -> Result<LinkMetadata, String> 
         .map_err(|e| format!("网页信息解析失败：{e}"))
 }
 
+pub async fn upload_category_icon(
+    file: &web_sys::File,
+    category_name: &str,
+    token: Option<String>,
+) -> Result<String, String> {
+    let form = web_sys::FormData::new()
+        .map_err(|_| "当前浏览器不支持文件上传".to_string())?;
+    form.append_with_blob_and_filename("file", file, "category-icon")
+        .map_err(|_| "图标文件读取失败".to_string())?;
+    form.append_with_str("categoryName", category_name)
+        .map_err(|_| "图标分类信息写入失败".to_string())?;
+
+    let request = with_auth(Request::post("/api/upload"), &token)
+        .body(form)
+        .map_err(|e| format!("上传请求构造失败：{e}"))?;
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("图标上传网络失败：{e}"))?;
+
+    let status = response.status();
+    if !response.ok() {
+        let text = response
+            .text()
+            .await
+            .unwrap_or_else(|_| "服务器未返回详细信息".to_string());
+        if let Ok(data) = serde_json::from_str::<Value>(&text) {
+            if let Some(error) = data.get("error").and_then(Value::as_str) {
+                if !error.trim().is_empty() {
+                    return Err(error.to_string());
+                }
+            }
+        }
+        return Err(format!("图标上传失败：HTTP {status}"));
+    }
+
+    let data = response
+        .json::<Value>()
+        .await
+        .map_err(|e| format!("上传响应解析失败：{e}"))?;
+    data.get("url")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|url| !url.trim().is_empty())
+        .ok_or_else(|| "上传成功但未返回图标地址".to_string())
+}
+
 pub async fn unlock_category(
     category_id: &str,
     password: &str,

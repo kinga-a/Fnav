@@ -1080,34 +1080,176 @@ fn CategoryNav(
 
 #[component]
 fn CategoryIconPicker(value: RwSignal<String>) -> impl IntoView {
-    view! {
-        <div class="category-icon-picker" role="radiogroup" aria-label="分类图标">
-            <For
-                each=move || CATEGORY_ICONS.iter().copied()
-                key=|(key, _)| key.to_string()
-                children=move |(key, label)| {
-                    let glyph_class = format!("category-icon-glyph cat-icon-{key}");
-                    view! {
-                        <button
-                            type="button"
-                            role="radio"
-                            aria-checked=move || (value.get() == key).to_string()
-                            title=label
-                            aria-label=label
-                            class=move || {
-                                if value.get() == key {
-                                    "category-icon-option active"
-                                } else {
-                                    "category-icon-option"
-                                }
-                            }
-                            on:click=move |_| value.set(key.to_string())
-                        >
-                            <span class=glyph_class aria-hidden="true"></span>
-                        </button>
-                    }
+    let url_draft = RwSignal::new(String::new());
+    let uploading = RwSignal::new(false);
+    let message = RwSignal::new(None::<(String, bool)>);
+
+    Effect::new(move |_| {
+        let icon = value.get();
+        if is_image_category_icon(&icon) {
+            url_draft.set(icon);
+        } else {
+            url_draft.set(String::new());
+        }
+    });
+
+    let select_preset = Callback::new(move |key: &'static str| {
+        value.set(key.to_string());
+        url_draft.set(String::new());
+        message.set(None);
+    });
+
+    let apply_url = Callback::new(move |_| {
+        let raw = url_draft.get().trim().to_string();
+        if raw.is_empty() {
+            message.set(Some(("请先输入图片 URL。".to_string(), true)));
+            return;
+        }
+        if !is_image_category_icon(&raw) {
+            message.set(Some((
+                "请输入 http(s) 图片地址、站内图片路径或 data:image 图片。".to_string(),
+                true,
+            )));
+            return;
+        }
+        value.set(raw.clone());
+        url_draft.set(raw);
+        message.set(Some(("图片 URL 已应用。".to_string(), false)));
+    });
+
+    let upload_file = Callback::new(move |file: web_sys::File| {
+        if uploading.get_untracked() {
+            return;
+        }
+        if file.size() > 2.0 * 1024.0 * 1024.0 {
+            message.set(Some(("图标不能超过 2MB。".to_string(), true)));
+            return;
+        }
+        let Some(token) = api::get_token() else {
+            message.set(Some(("请先登录管理员后再上传图标。".to_string(), true)));
+            return;
+        };
+
+        uploading.set(true);
+        message.set(None);
+        spawn_local(async move {
+            match api::upload_category_icon(&file, "category-icons", Some(token)).await {
+                Ok(url) => {
+                    value.set(url.clone());
+                    url_draft.set(url);
+                    message.set(Some(("图标已上传并应用。".to_string(), false)));
                 }
-            />
+                Err(error) => message.set(Some((error, true))),
+            }
+            uploading.set(false);
+        });
+    });
+
+    view! {
+        <div class="category-icon-control">
+            <div class="category-icon-picker" role="radiogroup" aria-label="预设分类图标">
+                <For
+                    each=move || CATEGORY_ICONS.iter().copied()
+                    key=|(key, _)| key.to_string()
+                    children=move |(key, label)| {
+                        let glyph_class = format!("category-icon-glyph cat-icon-{key}");
+                        view! {
+                            <button
+                                type="button"
+                                role="radio"
+                                aria-checked=move || (value.get() == key).to_string()
+                                title=label
+                                aria-label=label
+                                class=move || {
+                                    if value.get() == key {
+                                        "category-icon-option active"
+                                    } else {
+                                        "category-icon-option"
+                                    }
+                                }
+                                on:click=move |_| select_preset.run(key)
+                            >
+                                <span class=glyph_class aria-hidden="true"></span>
+                            </button>
+                        }
+                    }
+                />
+            </div>
+
+            <div class="category-icon-custom">
+                <div class="category-icon-url-row">
+                    <span class="category-custom-preview" aria-hidden="true">
+                        {move || {
+                            let icon = value.get();
+                            if is_image_category_icon(&icon) {
+                                view! { <img src=icon alt="" /> }.into_any()
+                            } else {
+                                let key = category_icon_key("", Some(&icon));
+                                view! {
+                                    <span class=format!("category-icon-glyph cat-icon-{key}")></span>
+                                }
+                                .into_any()
+                            }
+                        }}
+                    </span>
+                    <input
+                        type="url"
+                        inputmode="url"
+                        placeholder="自定义图片 URL"
+                        aria-label="分类图片 URL"
+                        prop:value=move || url_draft.get()
+                        disabled=move || uploading.get()
+                        on:input=move |ev| url_draft.set(event_target_value(&ev))
+                        on:keydown=move |ev| {
+                            if ev.key() == "Enter" {
+                                ev.prevent_default();
+                                apply_url.run(());
+                            }
+                        }
+                    />
+                    <button
+                        type="button"
+                        class="category-icon-apply"
+                        disabled=move || uploading.get()
+                        on:click=move |_| apply_url.run(())
+                    >
+                        "应用"
+                    </button>
+                    <label class=move || {
+                        if uploading.get() {
+                            "category-icon-upload file-button is-disabled"
+                        } else {
+                            "category-icon-upload file-button"
+                        }
+                    }>
+                        {move || if uploading.get() { "上传中" } else { "上传" }}
+                        <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/x-icon"
+                            class="hidden-file"
+                            disabled=move || uploading.get()
+                            on:change=move |ev| {
+                                let input = event_target::<web_sys::HtmlInputElement>(&ev);
+                                if let Some(file) = input.files().and_then(|files| files.get(0)) {
+                                    upload_file.run(file);
+                                }
+                                input.set_value("");
+                            }
+                        />
+                    </label>
+                </div>
+                {move || message.get().map(|(text, is_error)| {
+                    view! {
+                        <div class=if is_error {
+                            "category-icon-message is-error"
+                        } else {
+                            "category-icon-message is-success"
+                        }>
+                            {text}
+                        </div>
+                    }
+                })}
+            </div>
         </div>
     }
 }
