@@ -100,6 +100,16 @@ const ImportModal: React.FC<ImportModalProps> = ({
   const [duplicateLinks, setDuplicateLinks] = useState<Array<{ newLink: LinkItem; existingLink: LinkItem }>>([]);
   const [duplicateHandlingMode, setDuplicateHandlingMode] = useState<'skip' | 'overwrite' | 'add' | 'merge'>('skip');
   
+  // 获取顶级分类
+  const getTopLevelCategories = () => {
+    return categories.filter(cat => !cat.isSubcategory && !cat.parentId);
+  };
+
+  // 获取指定顶级分类的子分类
+  const getSubCategories = (parentId: string) => {
+    return categories.filter(cat => cat.parentId === parentId);
+  };
+
   // Options
   const [importMode, setImportMode] = useState<'original' | 'merge'>('original');
   const [targetCategoryId, setTargetCategoryId] = useState<string>(() => {
@@ -126,16 +136,6 @@ const ImportModal: React.FC<ImportModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const linksFileInputRef = useRef<HTMLInputElement>(null);
-
-  // 获取顶级分类
-  const getTopLevelCategories = () => {
-    return categories.filter(cat => !cat.isSubcategory && !cat.parentId);
-  };
-
-  // 获取指定顶级分类的子分类
-  const getSubCategories = (parentId: string) => {
-    return categories.filter(cat => cat.parentId === parentId);
-  };
 
   // 获取分类的显示名称
   const getCategoryDisplayName = (categoryId: string): string => {
