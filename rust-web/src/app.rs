@@ -1251,6 +1251,19 @@ fn scroll_to_category_section(category_id: &str) {
     }
 }
 
+fn scroll_to_top_smooth() {
+    if let Some(browser_window) = window() {
+        let _ = browser_window.scroll_to_with_x_and_y(0.0, 0.0);
+    }
+}
+
+fn is_narrow_drawer_layout() -> bool {
+    window()
+        .and_then(|browser_window| browser_window.inner_width().ok())
+        .and_then(|width| width.as_f64())
+        .is_some_and(|width| width <= 900.0)
+}
+
 fn normalized_parent_id(category: &Category) -> Option<&str> {
     category
         .parent_id
@@ -2878,17 +2891,39 @@ pub fn App() -> impl IntoView {
             if let Some(target) = pending_target {
                 // 抽屉关闭并解除 body fixed 后再定位，避免滚动被旧位置恢复覆盖。
                 let scroll_window = browser_window.clone();
-                let scroll_callback = Closure::once(Box::new(move || {
-                    if target == "top" {
-                        let _ = scroll_window.scroll_to_with_x_and_y(0.0, 0.0);
-                    } else {
-                        scroll_to_category_section(&target);
+                if target == "top" {
+                    if let Some(html) = document.document_element() {
+                        let _ = html.set_attribute("data-fnav-instant-scroll", "");
                     }
-                }));
-                let _ = browser_window.request_animation_frame(
-                    scroll_callback.as_ref().unchecked_ref(),
-                );
-                scroll_callback.forget();
+                    let _ = scroll_window.scroll_to_with_x_and_y(0.0, scroll_y);
+
+                    let restore_window = scroll_window.clone();
+                    let restore_callback = Closure::once(Box::new(move || {
+                        if let Some(html) = restore_window.document().and_then(|doc| doc.document_element()) {
+                            let _ = html.remove_attribute("data-fnav-instant-scroll");
+                        }
+
+                        let top_callback = Closure::once(Box::new(move || {
+                            scroll_to_top_smooth();
+                        }));
+                        let _ = restore_window.request_animation_frame(
+                            top_callback.as_ref().unchecked_ref(),
+                        );
+                        top_callback.forget();
+                    }));
+                    let _ = browser_window.request_animation_frame(
+                        restore_callback.as_ref().unchecked_ref(),
+                    );
+                    restore_callback.forget();
+                } else {
+                    let scroll_callback = Closure::once(Box::new(move || {
+                        scroll_to_category_section(&target);
+                    }));
+                    let _ = browser_window.request_animation_frame(
+                        scroll_callback.as_ref().unchecked_ref(),
+                    );
+                    scroll_callback.forget();
+                }
             } else {
                 if let Some(html) = document.document_element() {
                     let _ = html.set_attribute("data-fnav-instant-scroll", "");
@@ -2905,9 +2940,7 @@ pub fn App() -> impl IntoView {
         if overlay_scroll_locked.get_untracked() {
             pending_scroll_target.set_value(Some(target));
         } else if target == "top" {
-            if let Some(browser_window) = window() {
-                let _ = browser_window.scroll_to_with_x_and_y(0.0, 0.0);
-            }
+            scroll_to_top_smooth();
         } else {
             scroll_to_category_section(&target);
         }
@@ -3349,6 +3382,45 @@ pub fn App() -> impl IntoView {
     });
 
     let handle_nav_select = Callback::new(move |category_id: String| {
+        let all_categories = categories.get_untracked();
+        let clicked_category = all_categories
+            .iter()
+            .find(|category| category.id == category_id);
+        let is_root_with_children = clicked_category
+            .map(|category| {
+                let is_root = normalized_parent_id(category).is_none()
+                    && !category.is_subcategory.unwrap_or(false);
+                let has_children = all_categories.iter().any(|item| {
+                    normalized_parent_id(item) == Some(category_id.as_str())
+                });
+                let protected = category_is_protected(category);
+                is_root && has_children && !protected
+            })
+            .unwrap_or(false);
+
+        // 窄屏抽屉中，含子分类的顶级分类第一次点击只展开分支；
+        // 选择具体子分类或叶子分类后再关闭抽屉并滚动定位。
+        if is_narrow_drawer_layout() && is_root_with_children {
+            collapsed_categories.update(|collapsed| {
+                let is_collapsed = collapsed.contains(&category_id);
+                if is_collapsed {
+                    collapsed.remove(&category_id);
+                } else {
+                    collapsed.insert(category_id.clone());
+                }
+
+                for category in &all_categories {
+                    let is_other_root = category.id != category_id
+                        && normalized_parent_id(category).is_none()
+                        && !category.is_subcategory.unwrap_or(false);
+                    if is_other_root {
+                        collapsed.insert(category.id.clone());
+                    }
+                }
+            });
+            return;
+        }
+
         select_category.run(category_id);
         mobile_nav_open.set(false);
     });
