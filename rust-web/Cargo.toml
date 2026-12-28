@@ -15,6 +15,7 @@ js-sys = "0.3"
 web-sys = { version = "0.3", features = [
   "Blob",
   "CanvasRenderingContext2d",
+  "Clipboard",
   "Crypto",
   "DomRect",
   "Element",
@@ -26,6 +27,7 @@ web-sys = { version = "0.3", features = [
   "HtmlHeadElement",
   "HtmlImageElement",
   "HtmlInputElement",
+  "Navigator",
   "Storage",
   "Url",
   "Window",

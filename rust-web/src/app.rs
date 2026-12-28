@@ -229,12 +229,20 @@ struct LinkFormInput {
     keep_open: bool,
 }
 
+#[derive(Clone, Copy)]
+struct BatchSelection {
+    active: RwSignal<bool>,
+    selected_ids: RwSignal<HashSet<String>>,
+    toggle: Callback<String>,
+}
+
 #[component]
 fn LinkCard(
     link: LinkItem,
     view_mode: RwSignal<String>,
     auth_token: RwSignal<Option<String>>,
     on_manage: Callback<String>,
+    #[prop(optional)] batch: Option<BatchSelection>,
 ) -> impl IntoView {
     let icon = link
         .icon
@@ -255,6 +263,9 @@ fn LinkCard(
         .trim_end_matches('/')
         .to_string();
     let context_id = link.id.clone();
+    let selected_id = link.id.clone();
+    let check_id = link.id.clone();
+    let click_id = link.id.clone();
     let touch_id = link.id.clone();
     let press_timer = StoredValue::new(None::<i32>);
     let press_start = StoredValue::new((0_i32, 0_i32));
@@ -281,17 +292,30 @@ fn LinkCard(
                 if link.is_private.unwrap_or(false) {
                     classes.push("is-private");
                 }
+                if let Some(batch) = batch {
+                    if batch.active.get() {
+                        classes.push("batch-selectable");
+                        if batch.selected_ids.get().contains(&selected_id) {
+                            classes.push("batch-selected");
+                        }
+                    }
+                }
                 classes.join(" ")
             }
             on:contextmenu=move |event| {
-                if auth_token.get_untracked().is_none() {
+                if batch.is_some_and(|batch| batch.active.get_untracked())
+                    || auth_token.get_untracked().is_none()
+                {
                     return;
                 }
                 event.prevent_default();
                 on_manage.run(context_id.clone());
             }
             on:pointerdown=move |event| {
-                if auth_token.get_untracked().is_none() || event.pointer_type() != "touch" {
+                if batch.is_some_and(|batch| batch.active.get_untracked())
+                    || auth_token.get_untracked().is_none()
+                    || event.pointer_type() != "touch"
+                {
                     return;
                 }
                 let x = event.client_x();
@@ -331,6 +355,28 @@ fn LinkCard(
                 }
             }
         >
+            {move || {
+                let Some(batch) = batch else {
+                    return ().into_any();
+                };
+                if !batch.active.get() {
+                    return ().into_any();
+                }
+                let toggle_id = check_id.clone();
+                let checked_id = check_id.clone();
+                view! {
+                    <span class="batch-check" aria-hidden="true">
+                        <input
+                            type="checkbox"
+                            aria-label="选择书签"
+                            prop:checked=move || batch.selected_ids.get().contains(&checked_id)
+                            on:click=move |event| event.stop_propagation()
+                            on:change=move |_| batch.toggle.run(toggle_id.clone())
+                        />
+                    </span>
+                }
+                .into_any()
+            }}
             {link.is_private.unwrap_or(false).then(|| view! {
                 <span class="private-lock card-private-lock" title="私人书签" aria-label="私人书签"></span>
             })}
@@ -341,6 +387,14 @@ fn LinkCard(
                 target="_blank"
                 rel="noreferrer noopener"
                 on:click=move |event| {
+                    if let Some(batch) = batch {
+                        if batch.active.get_untracked() {
+                            event.prevent_default();
+                            event.stop_propagation();
+                            batch.toggle.run(click_id.clone());
+                            return;
+                        }
+                    }
                     if long_pressed.get_value() {
                         event.prevent_default();
                         event.stop_propagation();
@@ -1606,6 +1660,7 @@ fn BookmarkGrid(
     view_mode: RwSignal<String>,
     auth_token: RwSignal<Option<String>>,
     on_manage: Callback<String>,
+    batch: BatchSelection,
 ) -> impl IntoView {
     view! {
         <div class=move || {
@@ -1625,6 +1680,7 @@ fn BookmarkGrid(
                             view_mode=view_mode
                             auth_token=auth_token
                             on_manage=on_manage
+                            batch=batch
                         />
                     }
                 }
@@ -1646,6 +1702,7 @@ fn CategorySection(
     unlock_tokens: RwSignal<HashMap<String, String>>,
     on_manage: Callback<String>,
     on_select_category: Callback<String>,
+    batch: BatchSelection,
 ) -> impl IntoView {
     let parent_id = category.id.clone();
     let parent_name = category.name.clone();
@@ -1805,6 +1862,7 @@ fn CategorySection(
                                         view_mode=view_mode
                                         auth_token=auth_token
                                         on_manage=on_manage
+                                        batch=batch
                                     />
                                 })
                             }}
@@ -1857,6 +1915,7 @@ fn CategorySection(
                                                             view_mode=view_mode
                                                             auth_token=auth_token
                                                             on_manage=on_manage
+                                                            batch=batch
                                                         />
                                                     }.into_any()
                                                 }}
@@ -1939,6 +1998,7 @@ fn CategorySection(
                             view_mode=view_mode
                             auth_token=auth_token
                             on_manage=on_manage
+                            batch=batch
                         />
                     </>
                 }
@@ -2499,6 +2559,10 @@ pub fn App() -> impl IntoView {
     let show_form = RwSignal::new(false);
     let editing_id = RwSignal::new(None::<String>);
     let form_dirty = RwSignal::new(false);
+    let batch_mode = RwSignal::new(false);
+    let selected_link_ids = RwSignal::new(HashSet::<String>::new());
+    let batch_move_target = RwSignal::new(String::new());
+    let batch_notice = RwSignal::new(None::<String>);
     let show_categories = RwSignal::new(false);
     let mobile_nav_open = RwSignal::new(false);
     let unlock_target = RwSignal::new(None::<Category>);
@@ -3238,6 +3302,39 @@ pub fn App() -> impl IntoView {
         pinned
     });
 
+    let batch_scope_links = Memo::new(move |_| {
+        if is_searching.get() {
+            search_links.get()
+        } else {
+            display_links.get()
+        }
+    });
+
+    let selected_batch_links = Memo::new(move |_| {
+        let selected = selected_link_ids.get();
+        links
+            .get()
+            .into_iter()
+            .filter(|link| selected.contains(&link.id))
+            .collect::<Vec<_>>()
+    });
+
+    let batch_has_selection =
+        Memo::new(move |_| !selected_batch_links.get().is_empty());
+    let batch_all_selected = Memo::new(move |_| {
+        let scope = batch_scope_links.get();
+        !scope.is_empty()
+            && scope
+                .iter()
+                .all(|link| selected_link_ids.get().contains(&link.id))
+    });
+    let batch_all_pinned = Memo::new(move |_| {
+        let selected = selected_batch_links.get();
+        !selected.is_empty() && selected.iter().all(|link| link.pinned == Some(true))
+    });
+    let batch_category_options =
+        Memo::new(move |_| category_select_options(&categories.get()));
+
     let category_sections = Memo::new(move |_| {
         let ordered_categories = order_categories(&categories.get());
         let all_links = display_links.get();
@@ -3512,6 +3609,175 @@ pub fn App() -> impl IntoView {
         delete_link.run(id);
         cancel_form.run(());
     });
+
+    let exit_batch_mode = Callback::new(move |_: ()| {
+        batch_mode.set(false);
+        selected_link_ids.set(HashSet::new());
+        batch_move_target.set(String::new());
+        batch_notice.set(None);
+    });
+
+    let toggle_batch_mode = Callback::new(move |_: ()| {
+        if batch_mode.get_untracked() {
+            exit_batch_mode.run(());
+        } else {
+            batch_notice.set(None);
+            batch_move_target.set(String::new());
+            batch_mode.set(true);
+        }
+    });
+
+    let toggle_batch_selection = Callback::new(move |id: String| {
+        batch_notice.set(None);
+        selected_link_ids.update(|selected| {
+            if !selected.insert(id.clone()) {
+                selected.remove(&id);
+            }
+        });
+    });
+
+    let toggle_select_all = Callback::new(move |_: ()| {
+        batch_notice.set(None);
+        if batch_all_selected.get_untracked() {
+            selected_link_ids.set(HashSet::new());
+        } else {
+            let ids = batch_scope_links
+                .get_untracked()
+                .into_iter()
+                .map(|link| link.id)
+                .collect::<HashSet<_>>();
+            selected_link_ids.set(ids);
+        }
+    });
+
+    let delete_selected_links = Callback::new(move |_: ()| {
+        let selected = selected_batch_links.get_untracked();
+        if selected.is_empty() {
+            return;
+        }
+        let confirmed = window()
+            .and_then(|w| {
+                w.confirm_with_message(&format!(
+                    "确定删除选中的 {} 个书签吗？",
+                    selected.len()
+                ))
+                .ok()
+            })
+            .unwrap_or(false);
+        if !confirmed {
+            return;
+        }
+
+        let selected_ids = selected
+            .iter()
+            .map(|link| link.id.clone())
+            .collect::<HashSet<_>>();
+        let changed_categories = selected
+            .iter()
+            .map(|link| link.category_id.clone())
+            .collect::<Vec<_>>();
+        let next_links = links
+            .get_untracked()
+            .into_iter()
+            .filter(|link| !selected_ids.contains(&link.id))
+            .collect::<Vec<_>>();
+        persist_links(next_links, changed_categories);
+        exit_batch_mode.run(());
+    });
+
+    let move_selected_links = Callback::new(move |target_category_id: String| {
+        let target_category_id = target_category_id.trim().to_string();
+        let selected = selected_batch_links.get_untracked();
+        if target_category_id.is_empty() || selected.is_empty() {
+            batch_move_target.set(String::new());
+            return;
+        }
+
+        let selected_ids = selected
+            .iter()
+            .map(|link| link.id.clone())
+            .collect::<HashSet<_>>();
+        let mut changed_categories = selected
+            .iter()
+            .map(|link| link.category_id.clone())
+            .collect::<HashSet<_>>();
+        changed_categories.insert(target_category_id.clone());
+
+        let next_links = links
+            .get_untracked()
+            .into_iter()
+            .map(|mut link| {
+                if selected_ids.contains(&link.id) {
+                    link.category_id = target_category_id.clone();
+                }
+                link
+            })
+            .collect::<Vec<_>>();
+        persist_links(next_links, changed_categories.into_iter().collect());
+        exit_batch_mode.run(());
+    });
+
+    let pin_selected_links = Callback::new(move |_: ()| {
+        let selected = selected_batch_links.get_untracked();
+        if selected.is_empty() {
+            return;
+        }
+        let next_pinned = !batch_all_pinned.get_untracked();
+        let selected_ids = selected
+            .iter()
+            .map(|link| link.id.clone())
+            .collect::<HashSet<_>>();
+        let changed_categories = selected
+            .iter()
+            .map(|link| link.category_id.clone())
+            .collect::<Vec<_>>();
+        let next_links = links
+            .get_untracked()
+            .into_iter()
+            .map(|mut link| {
+                if selected_ids.contains(&link.id) {
+                    link.pinned = Some(next_pinned);
+                }
+                link
+            })
+            .collect::<Vec<_>>();
+        persist_links(next_links, changed_categories);
+        batch_notice.set(Some(if next_pinned {
+            format!("已置顶 {} 个书签", selected.len())
+        } else {
+            format!("已取消置顶 {} 个书签", selected.len())
+        }));
+    });
+
+    let copy_selected_links = Callback::new(move |_: ()| {
+        let selected = selected_batch_links.get_untracked();
+        let count = selected.len();
+        let urls = selected
+            .into_iter()
+            .map(|link| link.url)
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        let Some(browser_window) = window() else {
+            batch_notice.set(Some("当前浏览器不支持自动复制".to_string()));
+            return;
+        };
+        let clipboard = browser_window.navigator().clipboard();
+
+        spawn_local(async move {
+            match JsFuture::from(clipboard.write_text(&urls)).await {
+                Ok(_) => batch_notice
+                    .set(Some(format!("已复制 {count} 个链接地址"))),
+                Err(_) => batch_notice.set(Some("复制失败，请重试".to_string())),
+            }
+        });
+    });
+
+    let batch_selection = BatchSelection {
+        active: batch_mode,
+        selected_ids: selected_link_ids,
+        toggle: toggle_batch_selection,
+    };
 
     let open_settings = Callback::new(move |_: ()| {
         mobile_nav_open.set(false);
@@ -3931,6 +4197,7 @@ pub fn App() -> impl IntoView {
         links.set(Vec::new());
         api::clear_category_tokens();
         category_tokens.set(HashMap::new());
+        exit_batch_mode.run(());
         api::clear_token();
         token.set(None);
         active.set("all".to_string());
@@ -3940,7 +4207,16 @@ pub fn App() -> impl IntoView {
     });
 
     view! {
-        <div class=move || if mobile_nav_open.get() { "app nav-open" } else { "app" }>
+        <div class=move || {
+            let mut classes = vec!["app"];
+            if mobile_nav_open.get() {
+                classes.push("nav-open");
+            }
+            if batch_mode.get() {
+                classes.push("batch-active");
+            }
+            classes.join(" ")
+        }>
             <div class="shell">
                 <div
                     class="sidebar-backdrop"
@@ -4192,38 +4468,54 @@ pub fn App() -> impl IntoView {
                                 }
                             />
                         </div>
-                        <div
-                            class=move || {
-                                if card_view.get() == "compact" {
-                                    "view-toggle is-card"
-                                } else {
-                                    "view-toggle is-list"
+                        <div class="toolbar-actions">
+                            {move || token.get().is_some().then(|| view! {
+                                <button
+                                    type="button"
+                                    class=move || if batch_mode.get() {
+                                        "batch-mode-toggle is-active"
+                                    } else {
+                                        "batch-mode-toggle"
+                                    }
+                                    aria-pressed=move || batch_mode.get().to_string()
+                                    on:click=move |_| toggle_batch_mode.run(())
+                                >
+                                    {move || if batch_mode.get() { "完成" } else { "多选" }}
+                                </button>
+                            })}
+                            <div
+                                class=move || {
+                                    if card_view.get() == "compact" {
+                                        "view-toggle is-card"
+                                    } else {
+                                        "view-toggle is-list"
+                                    }
                                 }
-                            }
-                            role="group"
-                            aria-label="书签布局样式"
-                        >
-                            <span class="view-toggle-indicator" aria-hidden="true"></span>
-                            <button
-                                type="button"
-                                title="List view：长方形列表卡片"
-                                aria-label="List view，长方形列表卡片"
-                                aria-pressed=move || card_view.get() == "detailed"
-                                class=move || if card_view.get() == "detailed" { "active" } else { "" }
-                                on:click=move |_| card_view.set("detailed".to_string())
+                                role="group"
+                                aria-label="书签布局样式"
                             >
-                                "列表"
-                            </button>
-                            <button
-                                type="button"
-                                title="Card view：正方形图标卡片"
-                                aria-label="Card view，正方形图标卡片"
-                                aria-pressed=move || card_view.get() == "compact"
-                                class=move || if card_view.get() == "compact" { "active" } else { "" }
-                                on:click=move |_| card_view.set("compact".to_string())
-                            >
-                                "卡片"
-                            </button>
+                                <span class="view-toggle-indicator" aria-hidden="true"></span>
+                                <button
+                                    type="button"
+                                    title="List view：长方形列表卡片"
+                                    aria-label="List view，长方形列表卡片"
+                                    aria-pressed=move || card_view.get() == "detailed"
+                                    class=move || if card_view.get() == "detailed" { "active" } else { "" }
+                                    on:click=move |_| card_view.set("detailed".to_string())
+                                >
+                                    "列表"
+                                </button>
+                                <button
+                                    type="button"
+                                    title="Card view：正方形图标卡片"
+                                    aria-label="Card view，正方形图标卡片"
+                                    aria-pressed=move || card_view.get() == "compact"
+                                    class=move || if card_view.get() == "compact" { "active" } else { "" }
+                                    on:click=move |_| card_view.set("compact".to_string())
+                                >
+                                    "卡片"
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -4295,6 +4587,7 @@ pub fn App() -> impl IntoView {
                                         view_mode=card_view
                                         auth_token=token
                                         on_manage=start_edit
+                                        batch=batch_selection
                                     />
                                 }
                                 .into_any()
@@ -4320,6 +4613,7 @@ pub fn App() -> impl IntoView {
                                                         view_mode=card_view
                                                         auth_token=token
                                                         on_manage=start_edit
+                                                        batch=batch_selection
                                                     />
                                                 </section>
                                             }
@@ -4342,6 +4636,7 @@ pub fn App() -> impl IntoView {
                                                         unlock_tokens=category_tokens
                                                         on_manage=start_edit
                                                         on_select_category=select_category
+                                                        batch=batch_selection
                                                     />
                                                 }
                                             }
@@ -4354,6 +4649,113 @@ pub fn App() -> impl IntoView {
                     }}
                 </main>
             </div>
+
+            {move || {
+                (token.get().is_some() && batch_mode.get()).then(|| {
+                    let has_selection = batch_has_selection.get();
+                    view! {
+                        <div class="batch-dock" role="toolbar" aria-label="批量书签操作">
+                            <div class="batch-dock-grid">
+                                <span class=move || {
+                                    if batch_has_selection.get() {
+                                        "batch-count is-active"
+                                    } else {
+                                        "batch-count"
+                                    }
+                                }>
+                                    {move || {
+                                        let count = selected_batch_links.get().len();
+                                        view! {
+                                            <span class="batch-label-long">
+                                                {if count > 0 { format!("{count} 项已选") } else { "批量选择".to_string() }}
+                                            </span>
+                                            <span class="batch-label-short" aria-hidden="true">
+                                                {if count > 0 { format!("已选 {count}") } else { "多选".to_string() }}
+                                            </span>
+                                        }
+                                    }}
+                                </span>
+                                <button
+                                    type="button"
+                                    class="batch-btn batch-btn-select batch-select"
+                                    on:click=move |_| toggle_select_all.run(())
+                                >
+                                    {move || {
+                                        if batch_all_selected.get() {
+                                            view! {
+                                                <span class="batch-label-long">"取消全选"</span>
+                                                <span class="batch-label-short" aria-hidden="true">"取消"</span>
+                                            }
+                                        } else {
+                                            view! {
+                                                <span class="batch-label-long">"全选"</span>
+                                                <span class="batch-label-short" aria-hidden="true">"全选"</span>
+                                            }
+                                        }
+                                    }}
+                                </button>
+                                {move || batch_has_selection.get().then(|| view! {
+                                    <button
+                                        type="button"
+                                        class="batch-btn batch-btn-pin batch-pin"
+                                        on:click=move |_| pin_selected_links.run(())
+                                    >
+                                        {move || if batch_all_pinned.get() { "取消置顶" } else { "置顶" }}
+                                    </button>
+                                })}
+                                {has_selection.then(|| view! {
+                                    <label class="batch-move-field batch-move">
+                                        <span class="batch-move-label">"移动到"</span>
+                                        <select
+                                            aria-label="移动选中书签到分类"
+                                            prop:value=move || batch_move_target.get()
+                                            on:change=move |event| {
+                                                let target = event_target_value(&event);
+                                                batch_move_target.set(target.clone());
+                                                move_selected_links.run(target);
+                                            }
+                                        >
+                                            <option value="" disabled>"选择分类"</option>
+                                            {batch_category_options.get().into_iter().map(|option| {
+                                                view! {
+                                                    <option value=option.value>
+                                                        {option.label}
+                                                    </option>
+                                                }
+                                            }).collect_view()}
+                                        </select>
+                                    </label>
+                                    <button
+                                        type="button"
+                                        class="batch-btn batch-btn-copy batch-copy"
+                                        on:click=move |_| copy_selected_links.run(())
+                                    >
+                                        <span class="batch-label-long">"复制链接"</span>
+                                        <span class="batch-label-short" aria-hidden="true">"复制"</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="batch-btn batch-btn-delete batch-delete"
+                                        on:click=move |_| delete_selected_links.run(())
+                                    >
+                                        "删除"
+                                    </button>
+                                })}
+                                <button
+                                    type="button"
+                                    class="batch-btn batch-btn-cancel batch-exit"
+                                    on:click=move |_| exit_batch_mode.run(())
+                                >
+                                    "完成"
+                                </button>
+                            </div>
+                            {move || batch_notice.get().map(|message| view! {
+                                <div class="batch-notice" role="status">{message}</div>
+                            })}
+                        </div>
+                    }
+                })
+            }}
 
             <div class="fab-stack" role="group" aria-label="快捷操作">
                 {move || {
