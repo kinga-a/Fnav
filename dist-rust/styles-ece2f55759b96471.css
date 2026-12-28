@@ -1529,6 +1529,8 @@ button { cursor: pointer; }
   --i-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E");
   --i-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M18 6 6 18M6 6l12 12'/%3E%3C/svg%3E");
   --i-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m20 6-11 11-5-5'/%3E%3C/svg%3E");
+  --i-batch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='3'/%3E%3Cpath d='m8 12 3 3 5-6'/%3E%3C/svg%3E");
+  --i-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E");
   --i-gear: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'/%3E%3C/svg%3E");
   --i-power: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M12 2v10'/%3E%3Cpath d='M18.4 6.6a9 9 0 1 1-12.8 0'/%3E%3C/svg%3E");
   --i-key: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15' r='4'/%3E%3Cpath d='m11 12 9-9'/%3E%3Cpath d='m16 7 2 2'/%3E%3Cpath d='m14 9 2 2'/%3E%3C/svg%3E");
@@ -3961,34 +3963,168 @@ button.search-icon.search-submit:hover { color: var(--blue); }
   flex: 0 0 auto;
 }
 
-.batch-mode-toggle {
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
+.tool-rail {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.tool-rail-items {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-columns .28s cubic-bezier(.22, 1, .36, 1),
+    opacity .18s ease,
+    visibility 0s linear .28s;
+}
+
+.tool-rail.is-open .tool-rail-items {
+  grid-template-columns: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-columns .28s cubic-bezier(.22, 1, .36, 1),
+    opacity .2s ease,
+    visibility 0s;
+}
+
+.tool-rail-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tool-rail-divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 18px;
+  background: var(--line);
+}
+
+.tool-rail-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
   border-radius: 999px;
-  background: var(--panel);
-  color: #475569;
-  font-size: 13px;
-  font-weight: 750;
-  white-space: nowrap;
+  background: #f1f5f9;
+  color: #94a3b8;
   cursor: pointer;
-  transition: background .16s ease, border-color .16s ease, color .16s ease, transform .16s ease;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+
+.tool-rail-chevron {
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  -webkit-mask: var(--i-chevron-right) center / contain no-repeat;
+  mask: var(--i-chevron-right) center / contain no-repeat;
+  transition: transform .24s cubic-bezier(.22, 1, .36, 1);
+}
+
+.tool-rail-trigger:hover {
+  background: #e8f0fe;
+  color: #2563eb;
+}
+
+.tool-rail-trigger.is-open .tool-rail-chevron {
+  transform: rotate(180deg);
+}
+
+.tool-rail-trigger.has-active-tool {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.tool-rail-trigger:active {
+  transform: scale(.94);
+}
+
+.tool-rail-trigger:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, .42);
+  outline-offset: 2px;
+}
+
+[data-theme="dark"] .tool-rail-trigger {
+  background: #0f172a;
+  color: #64748b;
+}
+
+[data-theme="dark"] .tool-rail-trigger:hover {
+  background: #1e293b;
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .tool-rail-trigger.has-active-tool {
+  background: rgba(37, 99, 235, .24);
+  color: #93c5fd;
+}
+
+.batch-mode-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease, transform .16s ease;
+}
+
+.batch-mode-icon {
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: currentColor;
+  -webkit-mask: var(--i-batch) center / contain no-repeat;
+  mask: var(--i-batch) center / contain no-repeat;
 }
 
 .batch-mode-toggle:hover {
-  border-color: #bfdbfe;
+  background: #e8f0fe;
   color: #2563eb;
-  background: #f8fbff;
 }
 
 .batch-mode-toggle.is-active {
-  border-color: #bfdbfe;
   background: #dbeafe;
   color: #1d4ed8;
 }
 
 .batch-mode-toggle:active {
-  transform: scale(.96);
+  transform: scale(.94);
+}
+
+.batch-mode-toggle:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, .42);
+  outline-offset: 2px;
+}
+
+[data-theme="dark"] .batch-mode-toggle {
+  background: #0f172a;
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .batch-mode-toggle:hover {
+  background: #1e293b;
+  color: #93c5fd;
+}
+
+[data-theme="dark"] .batch-mode-toggle.is-active {
+  background: rgba(37, 99, 235, .24);
+  color: #93c5fd;
 }
 
 .link-card.batch-selectable {
@@ -4216,10 +4352,25 @@ button.search-icon.search-submit:hover { color: var(--blue); }
     gap: 6px;
   }
 
+  .tool-rail,
+  .tool-rail-inner {
+    gap: 5px;
+  }
+
+  .tool-rail-trigger,
   .batch-mode-toggle {
-    height: 34px;
-    padding: 0 11px;
-    font-size: 12px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .tool-rail-chevron,
+  .batch-mode-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .tool-rail-divider {
+    height: 20px;
   }
 
   .app.batch-active .content {
@@ -4306,10 +4457,6 @@ button.search-icon.search-submit:hover { color: var(--blue); }
 }
 
 @media (max-width: 380px) {
-  .batch-mode-toggle {
-    padding: 0 9px;
-  }
-
   .batch-count,
   .batch-btn,
   .batch-move-field {

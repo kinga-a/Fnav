@@ -2563,6 +2563,7 @@ pub fn App() -> impl IntoView {
     let selected_link_ids = RwSignal::new(HashSet::<String>::new());
     let batch_move_target = RwSignal::new(String::new());
     let batch_notice = RwSignal::new(None::<String>);
+    let toolbar_tools_open = RwSignal::new(false);
     let show_categories = RwSignal::new(false);
     let mobile_nav_open = RwSignal::new(false);
     let unlock_target = RwSignal::new(None::<Category>);
@@ -3623,6 +3624,7 @@ pub fn App() -> impl IntoView {
         } else {
             batch_notice.set(None);
             batch_move_target.set(String::new());
+            toolbar_tools_open.set(true);
             batch_mode.set(true);
         }
     });
@@ -4198,6 +4200,7 @@ pub fn App() -> impl IntoView {
         api::clear_category_tokens();
         category_tokens.set(HashMap::new());
         exit_batch_mode.run(());
+        toolbar_tools_open.set(false);
         api::clear_token();
         token.set(None);
         active.set("all".to_string());
@@ -4469,20 +4472,6 @@ pub fn App() -> impl IntoView {
                             />
                         </div>
                         <div class="toolbar-actions">
-                            {move || token.get().is_some().then(|| view! {
-                                <button
-                                    type="button"
-                                    class=move || if batch_mode.get() {
-                                        "batch-mode-toggle is-active"
-                                    } else {
-                                        "batch-mode-toggle"
-                                    }
-                                    aria-pressed=move || batch_mode.get().to_string()
-                                    on:click=move |_| toggle_batch_mode.run(())
-                                >
-                                    {move || if batch_mode.get() { "完成" } else { "多选" }}
-                                </button>
-                            })}
                             <div
                                 class=move || {
                                     if card_view.get() == "compact" {
@@ -4516,6 +4505,73 @@ pub fn App() -> impl IntoView {
                                     "卡片"
                                 </button>
                             </div>
+                            {move || token.get().is_some().then(|| view! {
+                                <div class=move || {
+                                    if toolbar_tools_open.get() {
+                                        "tool-rail is-open"
+                                    } else {
+                                        "tool-rail"
+                                    }
+                                }>
+                                    <div class="tool-rail-items" id="toolbar-tools-items">
+                                        <div class="tool-rail-inner">
+                                            <button
+                                                type="button"
+                                                class=move || if batch_mode.get() {
+                                                    "batch-mode-toggle is-active"
+                                                } else {
+                                                    "batch-mode-toggle"
+                                                }
+                                                title=move || if batch_mode.get() {
+                                                    "退出多选"
+                                                } else {
+                                                    "多选书签"
+                                                }
+                                                aria-label=move || if batch_mode.get() {
+                                                    "退出多选"
+                                                } else {
+                                                    "多选书签"
+                                                }
+                                                aria-pressed=move || batch_mode.get().to_string()
+                                                on:click=move |_| toggle_batch_mode.run(())
+                                            >
+                                                <span class="batch-mode-icon" aria-hidden="true"></span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <span class="tool-rail-divider" aria-hidden="true"></span>
+                                    <button
+                                        type="button"
+                                        class=move || {
+                                            let mut class_name = "tool-rail-trigger".to_string();
+                                            if toolbar_tools_open.get() {
+                                                class_name.push_str(" is-open");
+                                            }
+                                            if batch_mode.get() {
+                                                class_name.push_str(" has-active-tool");
+                                            }
+                                            class_name
+                                        }
+                                        title=move || if toolbar_tools_open.get() {
+                                            "收起管理工具"
+                                        } else {
+                                            "展开管理工具"
+                                        }
+                                        aria-label=move || if toolbar_tools_open.get() {
+                                            "收起管理工具"
+                                        } else {
+                                            "展开管理工具"
+                                        }
+                                        aria-expanded=move || toolbar_tools_open.get().to_string()
+                                        aria-controls="toolbar-tools-items"
+                                        on:click=move |_| {
+                                            toolbar_tools_open.update(|open| *open = !*open);
+                                        }
+                                    >
+                                        <span class="tool-rail-chevron" aria-hidden="true"></span>
+                                    </button>
+                                </div>
+                            })}
                         </div>
                     </div>
 
