@@ -3333,6 +3333,10 @@ pub fn App() -> impl IntoView {
         let selected = selected_batch_links.get();
         !selected.is_empty() && selected.iter().all(|link| link.pinned == Some(true))
     });
+    let batch_all_private = Memo::new(move |_| {
+        let selected = selected_batch_links.get();
+        !selected.is_empty() && selected.iter().all(|link| link.is_private == Some(true))
+    });
     let batch_category_options =
         Memo::new(move |_| category_select_options(&categories.get()));
 
@@ -3748,6 +3752,38 @@ pub fn App() -> impl IntoView {
             format!("已置顶 {} 个书签", selected.len())
         } else {
             format!("已取消置顶 {} 个书签", selected.len())
+        }));
+    });
+
+    let private_selected_links = Callback::new(move |_: ()| {
+        let selected = selected_batch_links.get_untracked();
+        if selected.is_empty() {
+            return;
+        }
+        let next_private = !batch_all_private.get_untracked();
+        let selected_ids = selected
+            .iter()
+            .map(|link| link.id.clone())
+            .collect::<HashSet<_>>();
+        let changed_categories = selected
+            .iter()
+            .map(|link| link.category_id.clone())
+            .collect::<Vec<_>>();
+        let next_links = links
+            .get_untracked()
+            .into_iter()
+            .map(|mut link| {
+                if selected_ids.contains(&link.id) {
+                    link.is_private = Some(next_private);
+                }
+                link
+            })
+            .collect::<Vec<_>>();
+        persist_links(next_links, changed_categories);
+        batch_notice.set(Some(if next_private {
+            format!("已设为私人书签 {} 个", selected.len())
+        } else {
+            format!("已取消私人标记 {} 个", selected.len())
         }));
     });
 
@@ -4756,31 +4792,39 @@ pub fn App() -> impl IntoView {
                                         class="batch-btn batch-btn-pin batch-pin"
                                         on:click=move |_| pin_selected_links.run(())
                                     >
-                                        {move || if batch_all_pinned.get() { "取消置顶" } else { "置顶" }}
+                                        <span class="batch-label-long">
+                                            {move || if batch_all_pinned.get() { "取消置顶" } else { "置顶" }}
+                                        </span>
+                                        <span class="batch-label-short" aria-hidden="true">"置顶"</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class=move || if batch_all_private.get() {
+                                            "batch-btn batch-btn-private batch-private is-active"
+                                        } else {
+                                            "batch-btn batch-btn-private batch-private"
+                                        }
+                                        aria-pressed=move || batch_all_private.get().to_string()
+                                        on:click=move |_| private_selected_links.run(())
+                                    >
+                                        <span class="batch-label-long">
+                                            {move || if batch_all_private.get() { "取消私人" } else { "设为私人" }}
+                                        </span>
+                                        <span class="batch-label-short" aria-hidden="true">"私人"</span>
                                     </button>
                                 })}
                                 {has_selection.then(|| view! {
-                                    <label class="batch-move-field batch-move">
-                                        <span class="batch-move-label">"移动到"</span>
-                                        <select
-                                            aria-label="移动选中书签到分类"
-                                            prop:value=move || batch_move_target.get()
-                                            on:change=move |event| {
-                                                let target = event_target_value(&event);
-                                                batch_move_target.set(target.clone());
+                                    <div class="batch-move-field batch-move">
+                                        <SelectMenu
+                                            value=batch_move_target
+                                            aria_label="移动选中书签到分类"
+                                            placeholder="移动到分类"
+                                            options=Signal::derive(move || batch_category_options.get())
+                                            on_select=Callback::new(move |target: String| {
                                                 move_selected_links.run(target);
-                                            }
-                                        >
-                                            <option value="" disabled>"选择分类"</option>
-                                            {batch_category_options.get().into_iter().map(|option| {
-                                                view! {
-                                                    <option value=option.value>
-                                                        {option.label}
-                                                    </option>
-                                                }
-                                            }).collect_view()}
-                                        </select>
-                                    </label>
+                                            })
+                                        />
+                                    </div>
                                     <button
                                         type="button"
                                         class="batch-btn batch-btn-copy batch-copy"

@@ -30,7 +30,9 @@ pub fn SelectMenu(
     options: Signal<Vec<SelectOption>>,
     #[prop(optional, into)] class: String,
     #[prop(optional, into)] aria_label: String,
+    #[prop(optional, into)] placeholder: String,
     #[prop(optional)] disabled: bool,
+    #[prop(optional)] on_select: Option<Callback<String>>,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
     let trigger_ref = NodeRef::<html::Button>::new();
@@ -43,7 +45,17 @@ pub fn SelectMenu(
             .into_iter()
             .find(|option| option.value == current)
             .map(|option| option.label)
-            .unwrap_or_else(|| if current.is_empty() { "请选择".to_string() } else { current })
+            .unwrap_or_else(|| {
+                if current.is_empty() {
+                    if placeholder.is_empty() {
+                        "请选择".to_string()
+                    } else {
+                        placeholder.clone()
+                    }
+                } else {
+                    current
+                }
+            })
     });
 
     let update_position = move || {
@@ -150,6 +162,9 @@ pub fn SelectMenu(
                                 aria-selected=move || (value.get() == option_value).to_string()
                                 on:click=move |_| {
                                     value.set(select_value.clone());
+                                    if let Some(on_select) = on_select {
+                                        on_select.run(select_value.clone());
+                                    }
                                     open.set(false);
                                 }
                             >

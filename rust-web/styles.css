@@ -4262,6 +4262,18 @@ button.search-icon.search-submit:hover { color: var(--blue); }
   background: #fef3c7;
 }
 
+.batch-btn-private {
+  border-color: #ddd6fe;
+  background: #f5f3ff;
+  color: #6d28d9;
+}
+
+.batch-btn-private:hover,
+.batch-btn-private.is-active {
+  background: #ede9fe;
+  border-color: #c4b5fd;
+}
+
 .batch-btn-copy {
   border-color: #a7f3d0;
   background: #ecfdf5;
@@ -4283,36 +4295,31 @@ button.search-icon.search-submit:hover { color: var(--blue); }
 }
 
 .batch-move-field {
-  display: flex;
-  align-items: center;
-  gap: 7px;
   min-width: 0;
   flex: 1 1 190px;
   height: 36px;
-  padding: 0 10px;
-  border: 1px solid #c7d2fe;
+}
+
+.batch-move-field .select-menu-trigger {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-color: #c7d2fe;
   border-radius: 11px;
   background: #eef2ff;
   color: #4338ca;
-}
-
-.batch-move-label {
-  flex: 0 0 auto;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
 }
 
-.batch-move-field select {
-  min-width: 0;
-  width: 100%;
-  height: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
+.batch-move-field .select-menu-trigger:hover,
+.batch-move-field .select-menu-trigger.is-open {
+  border-color: #818cf8;
+  background: #e0e7ff;
+}
+
+.batch-move-field .select-menu-trigger.is-open {
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, .12);
 }
 
 .batch-notice {
@@ -4390,8 +4397,8 @@ button.search-icon.search-submit:hover { color: var(--blue); }
 
   .batch-dock-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
   }
 
   .batch-count,
@@ -4419,8 +4426,13 @@ button.search-icon.search-submit:hover { color: var(--blue); }
     grid-row: 1;
   }
 
-  .batch-exit {
+  .batch-private {
     grid-column: 4;
+    grid-row: 1;
+  }
+
+  .batch-exit {
+    grid-column: 5;
     grid-row: 1;
   }
 
@@ -4430,11 +4442,16 @@ button.search-icon.search-submit:hover { color: var(--blue); }
     justify-content: center;
   }
 
-  .batch-move select {
-    width: auto;
-    max-width: calc(100% - 42px);
+  .batch-move .select-menu-trigger {
+    height: 38px;
+    min-height: 38px;
+    justify-content: center;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+
+  .batch-move .select-menu-value {
     text-align: center;
-    text-align-last: center;
   }
 
   .batch-copy {
@@ -4457,10 +4474,19 @@ button.search-icon.search-submit:hover { color: var(--blue); }
 }
 
 @media (max-width: 380px) {
+  .batch-dock-grid {
+    gap: 5px;
+  }
+
   .batch-count,
   .batch-btn,
   .batch-move-field {
-    padding-inline: 6px;
+    padding-inline: 5px;
+    font-size: 11.5px;
+  }
+
+  .batch-move .select-menu-trigger {
+    padding-inline: 8px;
     font-size: 11.5px;
   }
 
